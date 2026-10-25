@@ -114,7 +114,7 @@ cd <path-to-submission>/code
 ### 2. Create a virtual environment
 
 ```bash
-python3 -m venv .venv
+python -m venv .venv
 ```
 
 *(On Windows PowerShell or Command Prompt, use `python -m venv .venv`)*
