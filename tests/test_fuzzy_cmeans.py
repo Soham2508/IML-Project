@@ -50,7 +50,7 @@ class FCMBuildingBlockTests(unittest.TestCase):
     def test_membership_formula_matches_definition(self) -> None:
         rng = np.random.default_rng(3)
         d2 = rng.random((20, 4)) + 0.1
-        for m in (1.3, 2.0, 4.0):
+        for m in (1.3, 1.5, 2.0, 3.0, 4.0):
             u, _ = update_memberships(d2, m)
             expected = 1.0 / np.sum(
                 (d2[:, :, None] / d2[:, None, :]) ** (1.0 / (m - 1.0)), axis=2
@@ -309,6 +309,8 @@ class FuzzyCMeansClustererTests(unittest.TestCase):
             ({"init": None}, TypeError),
             ({"init": [[0.0, 0.0]]}, ValueError),
             ({"init": [[np.inf, 0.0]] * 3}, ValueError),
+            ({"init": np.array([[1 + 2j, 0.0]] * 3)}, TypeError),
+            ({"init": [[1 + 2j, 0.0]] * 3}, TypeError),
             ({"random_state": -1}, ValueError),
             ({"random_state": 1.5}, TypeError),
         ]
@@ -326,6 +328,8 @@ class FuzzyCMeansClustererTests(unittest.TestCase):
         cases = [
             (None, TypeError),
             ([["a", "b"]], TypeError),
+            (np.array([[1 + 2j, 0.0], [3.0, 4.0]]), TypeError),
+            ([[1 + 2j, 0.0], [3.0, 4.0]], TypeError),
             (np.zeros(5), ValueError),
             (np.zeros((0, 2)), ValueError),
             (np.array([[0.0, np.nan], [1.0, 1.0]]), ValueError),
@@ -435,6 +439,32 @@ class FuzzyValidityCurveTests(unittest.TestCase):
             fuzzy_validity_curve(X, c_values=3, seeds=[0])  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
             fuzzy_validity_curve(X, c_values=[2], seeds=[0], m=1.0)
+
+    def test_random_centers_curve_matches_individual_fits(self) -> None:
+        X, _ = _three_blobs(n_per_blob=20)
+        X_dup = np.vstack([X, X[:5]])
+        curve = fuzzy_validity_curve(
+            X_dup, c_values=[2, 3], seeds=[0, 1], m=2.0, init="random_centers"
+        )
+        for idx, c in enumerate([2, 3]):
+            for s_idx, seed in enumerate([0, 1]):
+                meta = (
+                    FuzzyCMeansClusterer(
+                        n_clusters=c, m=2.0, init="random_centers", random_state=seed
+                    )
+                    .fit(X_dup)
+                    .get_result()
+                    .metadata
+                )
+                for name in (
+                    "objective",
+                    "partition_coefficient",
+                    "partition_entropy",
+                    "xie_beni",
+                ):
+                    self.assertAlmostEqual(
+                        curve[f"{name}_per_seed"][idx][s_idx], meta[name], places=12
+                    )
 
 
 if __name__ == "__main__":

@@ -145,7 +145,12 @@ def _validate_init(init: Any, n_clusters: int) -> str | npt.NDArray[np.float64]:
     if init is None:
         raise TypeError(f"init must be one of {VALID_INITS} or an array, got None.")
     try:
-        centers = np.array(init, dtype=np.float64, copy=True)
+        raw = np.asarray(init)
+        if np.iscomplexobj(raw):
+            raise TypeError(
+                "init must contain real numeric values, got complex values."
+            )
+        centers = np.array(raw, dtype=np.float64, copy=True, order="C")
     except (TypeError, ValueError) as exc:
         raise TypeError(f"init must be convertible to a float64 array: {exc}") from exc
     if centers.ndim != 2 or centers.shape[1] == 0:
@@ -166,16 +171,50 @@ def _validate_init(init: Any, n_clusters: int) -> str | npt.NDArray[np.float64]:
 # ---------------------------------------------------------------------------
 
 
+def _membership_weights(
+    memberships: npt.NDArray[np.float64], m: float
+) -> npt.NDArray[np.float64]:
+    """Return ``memberships ** m``, using direct multiplication for ``m == 2.0``."""
+    return memberships * memberships if m == 2.0 else memberships**m
+
+
 def squared_distances(
     X: npt.NDArray[np.float64], centers: npt.NDArray[np.float64]
 ) -> npt.NDArray[np.float64]:
     """``(n_samples, C)`` matrix of squared Euclidean distances ``||x_i - v_j||^2``.
 
-    Computed by broadcasting (not the ``|x|^2 + |v|^2 - 2 x.v`` expansion) so a
-    point equal to a centre gives an exact 0, which the zero-distance rule needs.
+    Computed directly from per-cluster differences ``X - v_j`` (not the
+    ``|x|^2 + |v|^2 - 2 x.v`` expansion) so a point equal to a centre gives an
+    exact 0 for Bezdek's zero-distance rule, while using O(n * d) temporary
+    memory instead of an O(n * C * d) 3-D tensor.
     """
-    diff = X[:, np.newaxis, :] - centers[np.newaxis, :, :]
-    return np.einsum("ijk,ijk->ij", diff, diff)
+    n_samples = X.shape[0]
+    n_clusters = centers.shape[0]
+    out = np.empty((n_samples, n_clusters), dtype=np.float64)
+    for j in range(n_clusters):
+        diff = X - centers[j]
+        out[:, j] = np.einsum("ij,ij->i", diff, diff)
+    return out
+
+
+def _ratio_memberships(
+    d2: npt.NDArray[np.float64], p: float
+) -> npt.NDArray[np.float64]:
+    """Compute normalised weights ``(d_min / d2)^p`` for rows with all positive ``d2``."""
+    # d_min / d2 is in (0, 1] with max == 1.0 per row, preventing overflow and
+    # zero row sums even when m is very close to 1.
+    r = d2.min(axis=1, keepdims=True) / d2
+    if p == 1.0:
+        w = r
+    elif p == 2.0:
+        w = r
+        w *= w
+    elif p == 0.5:
+        w = np.sqrt(r, out=r)
+    else:
+        w = np.power(r, p, out=r)
+    w /= w.sum(axis=1, keepdims=True)
+    return w
 
 
 def update_memberships(
@@ -183,28 +222,54 @@ def update_memberships(
 ) -> tuple[npt.NDArray[np.float64], int]:
     """Membership update ``u_ij = 1 / sum_k (d_ij^2 / d_ik^2)^(1/(m-1))``.
 
-    Equivalent to ``u_ij = (d_ij^2)^(-p) / sum_k (d_ik^2)^(-p)`` with
-    ``p = 1/(m-1)``; computed in log space (a softmax of ``-p * log d^2``) so it
-    neither overflows nor underflows when ``m`` is close to 1. Rows with a zero
-    distance follow Bezdek's rule (``1/q`` on the ``q`` coinciding centres).
+    Equivalent to ``u_ij = (d_min_i / d_ij^2)^p / sum_k (d_min_i / d_ik^2)^p``
+    with ``p = 1/(m-1)``; every ratio lies in ``(0, 1]`` with row maximum 1, so
+    it neither overflows nor divides by zero even when ``m`` is close to 1.
+    Rows with a zero distance follow Bezdek's rule (``1/q`` on the ``q``
+    coinciding centres).
 
     Returns the memberships and the number of points that hit the zero rule.
     """
     n_samples, n_clusters = sq_dist.shape
-    memberships = np.empty((n_samples, n_clusters), dtype=np.float64)
+    if n_clusters == 1:
+        n_zero = int(np.count_nonzero(sq_dist == 0.0))
+        return np.ones((n_samples, 1), dtype=np.float64), n_zero
+
     zero = sq_dist == 0.0
     zero_rows = zero.any(axis=1)
+    n_zero = int(zero_rows.sum())
+    p = 1.0 / (m - 1.0)
 
-    regular = ~zero_rows
-    if np.any(regular):
-        exponent = -np.log(sq_dist[regular]) / (m - 1.0)
-        exponent -= exponent.max(axis=1, keepdims=True)
-        weights = np.exp(exponent)
-        memberships[regular] = weights / weights.sum(axis=1, keepdims=True)
-    if np.any(zero_rows):
-        hits = zero[zero_rows].astype(np.float64)
-        memberships[zero_rows] = hits / hits.sum(axis=1, keepdims=True)
-    return memberships, int(zero_rows.sum())
+    if n_zero == 0:
+        return _ratio_memberships(sq_dist, p), 0
+
+    memberships = np.empty((n_samples, n_clusters), dtype=np.float64)
+    if n_zero < n_samples:
+        regular = ~zero_rows
+        memberships[regular] = _ratio_memberships(sq_dist[regular], p)
+    hits = zero[zero_rows].astype(np.float64)
+    memberships[zero_rows] = hits / hits.sum(axis=1, keepdims=True)
+    return memberships, n_zero
+
+
+def _update_centers_from_weights(
+    X: npt.NDArray[np.float64],
+    weights: npt.NDArray[np.float64],
+    previous: npt.NDArray[np.float64] | None = None,
+) -> tuple[npt.NDArray[np.float64], list[int]]:
+    """Compute ``v_j = sum_i w_ij x_i / sum_i w_ij`` from precomputed ``u_ij^m``."""
+    totals = weights.sum(axis=0)  # (C,)
+    centers = weights.T @ X  # (C, d)
+    degenerate = [int(j) for j in np.flatnonzero(totals <= 0.0)]
+    ok = totals > 0.0
+    centers[ok] /= totals[ok, np.newaxis]
+    if degenerate:
+        if previous is None:
+            raise RuntimeError(
+                "A cluster received zero total membership at initialisation."
+            )
+        centers[~ok] = previous[~ok]
+    return centers, degenerate
 
 
 def update_centers(
@@ -218,24 +283,42 @@ def update_centers(
     A centre whose weights are all zero (only possible when every point sits on
     other centres) keeps its previous position; its index is returned.
     """
-    weights = memberships**m  # (n, C)
-    totals = weights.sum(axis=0)  # (C,)
-    centers = weights.T @ X  # (C, d)
-    degenerate = [int(j) for j in np.flatnonzero(totals <= 0.0)]
-    ok = totals > 0.0
-    centers[ok] /= totals[ok, np.newaxis]
-    if degenerate:
-        if previous is None:
-            raise RuntimeError("A cluster received zero total membership at initialisation.")
-        centers[~ok] = previous[~ok]
-    return centers, degenerate
+    return _update_centers_from_weights(
+        X, _membership_weights(memberships, m), previous=previous
+    )
 
 
 def objective(
     sq_dist: npt.NDArray[np.float64], memberships: npt.NDArray[np.float64], m: float
 ) -> float:
     """FCM objective ``J_m = sum_ij u_ij^m d_ij^2``."""
-    return float(np.sum((memberships**m) * sq_dist))
+    return float(np.einsum("ij,ij->", _membership_weights(memberships, m), sq_dist))
+
+
+def _validity_indices_from_objective(
+    memberships: npt.NDArray[np.float64],
+    centers: npt.NDArray[np.float64],
+    j_m: float | None,
+    X: npt.NDArray[np.float64] | None = None,
+    m: float = 2.0,
+) -> dict[str, float]:
+    """Compute PC, PE, and XB, reusing a precomputed ``j_m`` when supplied."""
+    n_samples, n_clusters = memberships.shape
+    pc = float(np.einsum("ij,ij->", memberships, memberships) / n_samples)
+    positive = memberships > 0.0
+    u_pos = memberships[positive]
+    pe = float(-np.dot(u_pos, np.log(u_pos)) / n_samples)
+    xb = float("nan")
+    if n_clusters > 1:
+        separation = squared_distances(centers, centers)
+        np.fill_diagonal(separation, np.inf)
+        min_sep = float(separation.min())
+        if min_sep > 0.0:
+            if j_m is None:
+                assert X is not None
+                j_m = objective(squared_distances(X, centers), memberships, m)
+            xb = j_m / (n_samples * min_sep)
+    return {"partition_coefficient": pc, "partition_entropy": pe, "xie_beni": xb}
 
 
 def validity_indices(
@@ -255,21 +338,9 @@ def validity_indices(
       general exponent m of Pal & Bezdek, 1995). NaN when C = 1 or when two
       centres coincide (undefined).
     """
-    n_samples, n_clusters = memberships.shape
-    pc = float(np.sum(memberships**2) / n_samples)
-    positive = memberships > 0.0
-    pe = float(
-        -np.sum(memberships[positive] * np.log(memberships[positive])) / n_samples
+    return _validity_indices_from_objective(
+        memberships, centers, j_m=None, X=X, m=m
     )
-    xb = float("nan")
-    if n_clusters > 1:
-        separation = squared_distances(centers, centers)
-        np.fill_diagonal(separation, np.inf)
-        min_sep = float(separation.min())
-        if min_sep > 0.0:
-            j_m = objective(squared_distances(X, centers), memberships, m)
-            xb = j_m / (n_samples * min_sep)
-    return {"partition_coefficient": pc, "partition_entropy": pe, "xie_beni": xb}
 
 
 def _distinct_row_indices(X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
@@ -338,13 +409,20 @@ class FuzzyCMeansClusterer:
         }
 
     def _initialise(
-        self, X: npt.NDArray[np.float64], rng: np.random.Generator
+        self,
+        X: npt.NDArray[np.float64],
+        rng: np.random.Generator,
+        distinct_indices: npt.NDArray[np.int64] | None = None,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None, str]:
         """Return ``(V_0, U_0 or None, init description)``."""
         if not isinstance(self.init, str):
             return self.init.copy(), None, "explicit centres"
         if self.init == "random_centers":
-            distinct = _distinct_row_indices(X)
+            distinct = (
+                _distinct_row_indices(X)
+                if distinct_indices is None
+                else distinct_indices
+            )
             if distinct.size < self.n_clusters:
                 raise ValueError(
                     f"n_clusters={self.n_clusters} but X has only {distinct.size} "
@@ -358,19 +436,12 @@ class FuzzyCMeansClusterer:
         v0, _ = update_centers(X, u0, self.m)
         return v0, u0, "random_memberships (random U_0, rows sum to 1)"
 
-    def fit(self, X: npt.NDArray[np.float64]) -> FuzzyCMeansClusterer:
-        """Cluster ``X`` (finite numeric, shape ``(n_samples, n_features)``).
-
-        Only the algorithm (initialisation and iterations) is timed; input
-        validation and the packaging of the result are excluded.
-        """
-        self._result = None
-        self.labels_ = None
-        self.memberships_ = None
-        self.cluster_centers_ = None
-        self.objective_ = None
-        self.n_iter_ = None
-        X_valid = _validate_feature_matrix(X)
+    def _fit_validated(
+        self,
+        X_valid: npt.NDArray[np.float64],
+        distinct_indices: npt.NDArray[np.int64] | None = None,
+    ) -> FuzzyCMeansClusterer:
+        """Fit on an already-validated float64 matrix ``X_valid``."""
         n_samples, n_features = X_valid.shape
 
         if self.n_clusters > n_samples:
@@ -389,7 +460,9 @@ class FuzzyCMeansClusterer:
         m = self.m
 
         start = time.perf_counter()
-        centers, previous_u, init_description = self._initialise(X_valid, rng)
+        centers, previous_u, init_description = self._initialise(
+            X_valid, rng, distinct_indices=distinct_indices
+        )
         sq_dist = squared_distances(X_valid, centers)
         previous_j: float | None = None
         objective_history: list[float] = []
@@ -403,13 +476,14 @@ class FuzzyCMeansClusterer:
             memberships, n_zero = update_memberships(sq_dist, m)  # U_t from V_{t-1}
             if n_zero:
                 zero_distance_events.append({"iteration": t, "n_points": n_zero})
-            new_centers, degenerate = update_centers(  # V_t from U_t
-                X_valid, memberships, m, previous=centers
+            weights = _membership_weights(memberships, m)
+            new_centers, degenerate = _update_centers_from_weights(  # V_t from U_t
+                X_valid, weights, previous=centers
             )
             if degenerate:
                 degenerate_events.append({"iteration": t, "clusters": degenerate})
             sq_dist = squared_distances(X_valid, new_centers)
-            current_j = objective(sq_dist, memberships, m)  # J_m(U_t, V_t)
+            current_j = float(np.einsum("ij,ij->", weights, sq_dist))  # J_m(U_t, V_t)
             objective_history.append(current_j)
             n_iter = t
 
@@ -446,14 +520,15 @@ class FuzzyCMeansClusterer:
                 "previous centre; see metadata['degenerate_cluster_events']."
             )
 
-        labels = np.argmax(memberships, axis=1).astype(np.int64)
+        labels = np.argmax(memberships, axis=1).astype(np.int64, copy=False)
         cluster_ids, cluster_counts = np.unique(labels, return_counts=True)
         if cluster_ids.size < self.n_clusters:
             warnings_list.append(
                 f"Only {cluster_ids.size} of {self.n_clusters} clusters are the "
                 "largest membership of at least one point (hard labels)."
             )
-        indices = validity_indices(X_valid, memberships, centers, m)
+        final_j = objective_history[-1]
+        indices = _validity_indices_from_objective(memberships, centers, j_m=final_j)
 
         metadata: dict[str, Any] = {
             "parameters": self.get_params(),
@@ -468,7 +543,7 @@ class FuzzyCMeansClusterer:
             "init_method": init_description,
             "stop_criterion": self.stop_criterion,
             "tol": self.tol,
-            "objective": objective_history[-1],
+            "objective": final_j,
             "objective_history": objective_history,
             "change_history": change_history,
             "n_iter": n_iter,
@@ -481,9 +556,9 @@ class FuzzyCMeansClusterer:
         }
 
         self.labels_ = labels
-        self.memberships_ = memberships.copy()
-        self.cluster_centers_ = centers.copy()
-        self.objective_ = objective_history[-1]
+        self.memberships_ = memberships
+        self.cluster_centers_ = centers
+        self.objective_ = final_j
         self.n_iter_ = n_iter
         self._result = ClusterResult(
             algorithm="FuzzyCMeans",
@@ -495,6 +570,21 @@ class FuzzyCMeansClusterer:
             metadata=metadata,
         )
         return self
+
+    def fit(self, X: npt.NDArray[np.float64]) -> FuzzyCMeansClusterer:
+        """Cluster ``X`` (finite numeric, shape ``(n_samples, n_features)``).
+
+        Only the algorithm (initialisation and iterations) is timed; input
+        validation and the packaging of the result are excluded.
+        """
+        self._result = None
+        self.labels_ = None
+        self.memberships_ = None
+        self.cluster_centers_ = None
+        self.objective_ = None
+        self.n_iter_ = None
+        X_valid = _validate_feature_matrix(X)
+        return self._fit_validated(X_valid)
 
     def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
         """Fit on ``X`` and return the hard labels (argmax membership), int64."""
@@ -560,26 +650,29 @@ def fuzzy_validity_curve(
     if len(c_values) == 0 or len(seeds) == 0:
         raise ValueError("c_values and seeds must be non-empty.")
 
+    X_valid = _validate_feature_matrix(X)
+    distinct_indices = (
+        _distinct_row_indices(X_valid) if init == "random_centers" else None
+    )
+
     names = ("objective", "partition_coefficient", "partition_entropy", "xie_beni")
     per_seed: dict[str, list[list[float]]] = {name: [] for name in names}
     for c in c_values:
         rows: dict[str, list[float]] = {name: [] for name in names}
         for seed in seeds:
-            result = (
-                FuzzyCMeansClusterer(
-                    n_clusters=c,
-                    m=m,
-                    init=init,
-                    max_iter=max_iter,
-                    tol=tol,
-                    stop_criterion=stop_criterion,
-                    random_state=seed,
-                )
-                .fit(X)
-                .get_result()
-            )
+            model = FuzzyCMeansClusterer(
+                n_clusters=c,
+                m=m,
+                init=init,
+                max_iter=max_iter,
+                tol=tol,
+                stop_criterion=stop_criterion,
+                random_state=seed,
+            )._fit_validated(X_valid, distinct_indices=distinct_indices)
+            assert model._result is not None
+            meta = model._result.metadata
             for name in names:
-                rows[name].append(float(result.metadata[name]))
+                rows[name].append(float(meta[name]))
         for name in names:
             per_seed[name].append(rows[name])
 

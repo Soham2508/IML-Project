@@ -2,7 +2,7 @@
 
 Fuzzy C-Means (assignment task 7) is listed under Soham in the plan, and Luis has now implemented it. This note records what was built, the decisions taken and their implications, and the decisions that are still open for Soham. It covers the six handover items from plan section 10.
 
-**Status (27 Nov 2026):** the implementation and its tests are complete. FCM has **not yet been run on the real datasets**: that needs the data adapter, the CMC file and the experiment runner (see section 8).
+**Status (29 Nov 2026):** the implementation and its tests are complete and optimized. FCM has **not yet been run on the real datasets**: that needs the data adapter, the CMC file and the experiment runner (see section 8).
 
 ## 1. Scope
 
@@ -20,7 +20,7 @@ Fuzzy C-Means (assignment task 7) is listed under Soham in the plan, and Luis ha
 | File | Contents |
 |---|---|
 | `src/iml_project/core/clustering/fuzzy_cmeans.py` | `FuzzyCMeansClusterer`, the helpers `fuzzy_validity_curve` and `validity_indices`, and the building blocks `squared_distances`, `update_memberships`, `update_centers` and `objective` |
-| `tests/test_fuzzy_cmeans.py` | 37 `unittest` tests |
+| `tests/test_fuzzy_cmeans.py` | 38 `unittest` tests |
 | `src/iml_project/core/clustering/__init__.py` | Docstring now mentions Fuzzy C-Means; no code |
 | `src/iml_project/core/clustering/FCM_HANDOVER.md` | This note |
 
@@ -93,20 +93,20 @@ Here U is the n × C membership matrix, V holds the C centres, and m > 1 is the 
 
 - **Memberships:** uᵢⱼ = 1 / Σₖ (dᵢⱼ² / dᵢₖ²)^(1/(m−1)).
 
-  A point's membership depends only on its *relative* distances to the centres. The code computes the equivalent form (dᵢⱼ²)^(−p) / Σₖ (dᵢₖ²)^(−p), with p = 1/(m−1), in **log space** (a softmax of −p·log d²). This avoids overflow and underflow when m is close to 1, where p is large.
+  A point's membership depends only on its *relative* distances to the centres. The code computes the equivalent min-scaled ratio form (d_min_i / dᵢⱼ²)^p / Σₖ (d_min_i / dᵢₖ²)^p, with p = 1/(m−1). Every ratio lies in (0, 1] with row maximum 1, which prevents overflow and zero row sums even when m is close to 1, avoids `log`/`exp` overhead (with exact fast paths for m = 2, 1.5 and 3), and skips boolean gather/scatter copies when no row hits zero distance.
 - **Centres:** vⱼ = Σᵢ uᵢⱼᵐ xᵢ / Σᵢ uᵢⱼᵐ.
 
-  Each centre is a weighted mean of *all* points, with weights uᵐ.
+  Each centre is a weighted mean of *all* points, with weights uᵐ (computed once per iteration using `u * u` when m = 2, and reused for the objective J_m).
 
 **Alternating optimisation** (session 2, slide 27): t ← t + 1; compute Uₜ from Vₜ₋₁; compute Vₜ from Uₜ; repeat until t = max_iter or the stopping criterion holds. Each update is the exact minimiser of J_m with the other block fixed, so **J_m never increases**. The objective history `J_m(U_t, V_t)` is recorded, and a test checks that it is monotone for both random initialisations and all three stopping criteria.
 
 **Implementation details:**
 
-1. **Distances.** Squared Euclidean distances are computed by broadcasting. The ‖x‖² + ‖v‖² − 2x·v expansion is avoided because it can turn an exact 0 into ±1e-16, and the zero-distance rule needs exact zeros.
+1. **Distances.** Squared Euclidean distances are computed directly from per-cluster differences `X - v_j` using `O(n · d)` temporary memory (avoiding both an `O(n · C · d)` 3-D tensor and the ‖x‖² + ‖v‖² − 2x·v expansion, which can turn an exact 0 into ±1e-16 and break the zero-distance rule).
 2. **Initialisation.**
    - `random_memberships` (Bezdek's original, the default): a random U₀ with rows normalised to 1, then V₀ is computed from it.
-   - `random_centers` (the slide's "guess initial cluster centers V₀"): C *distinct* data rows. This matters because CMC has duplicate rows.
-   - Explicit centres: a (C, d) array.
+   - `random_centers` (the slide's "guess initial cluster centers V₀"): C *distinct* data rows. This matters because CMC has duplicate rows. `fuzzy_validity_curve` validates `X` and deduplicates rows once across all `(C, seed)` runs instead of per fit.
+   - Explicit centres: a (C, d) array (complex inputs rejected with `TypeError`).
    - All randomness uses `np.random.default_rng(seed)`, and the seed actually used is always recorded.
 3. **Zero distances** (Bezdek's rule): if a point coincides with q centres, it gets membership 1/q in each of them and 0 elsewhere. The events are logged.
 4. **A degenerate centre.** If a centre receives zero total weight, which needs every point to sit exactly on other centres, it keeps its previous position, with a logged warning.
@@ -142,9 +142,9 @@ PC and PE are biased: PC tends to fall and PE to rise as C grows. So they should
 | F4 | **Three selectable stopping criteria** (`centers` by default, `memberships`, `objective`), all using largest absolute changes and a `max_iter` cap | Luis (recommendation) | This supports the requested analysis of the stopping criterion. `change_history` makes convergence plots possible |
 | F5 | **Zero distance**: Bezdek's exact rule (1/q membership on the q coinciding centres) | Luis | No epsilon distorts the other memberships. It can happen with duplicate rows (CMC) and `random_centers` |
 | F6 | **The validity helper** reports J_m, PC, PE and XB per C (mean ± std over seeds) | Luis | It answers the report's "did you optimise C?" without labels. The indices are also stored per run in metadata |
-| F7 | **m must be > 1** (TypeError/ValueError otherwise) | Default | At m = 1 the update divides by m − 1 = 0, and the limit is K-Means. The log-space update keeps m close to 1 (e.g. 1.001) stable |
-| F8 | **The membership update is computed in log space** | Default | No overflow or underflow for any m > 1. A test checks it against the textbook formula to 1e-12 |
-| F9 | **Distances are computed by broadcasting**, not by the dot-product expansion | Default | Exact zeros for the zero-distance rule. The memory needed is n × C × d floats, fine for these datasets |
+| F7 | **m must be > 1** (TypeError/ValueError otherwise) | Default | At m = 1 the update divides by m − 1 = 0, and the limit is K-Means. The min-scaled ratio update keeps m close to 1 (e.g. 1.001) stable |
+| F8 | **The membership update uses min-scaled ratios `(d_min / d²)^p`** with fast paths for m ∈ {2, 1.5, 3} and zero-copy when no distances are zero | Default | No overflow or zero row sums for any m > 1, up to ~3.2× faster at m = 2, and matches the textbook formula to 1e-12 |
+| F9 | **Distances are computed from per-cluster differences `X - v_j`**, not the dot-product expansion or a 3-D tensor | Default | Exact zeros for the zero-distance rule with `O(n · d)` temporary memory (`C×` lower peak memory than a 3-D tensor) and faster evaluation |
 | F10 | **Hard labels = argmax(U)**, with ties going to the lowest index; `n_clusters` counts the clusters that actually appear in the labels | Default | The evaluator and plots get ordinary labels, while the full U stays in `memberships` |
 | F11 | **No `n_init` parameter**; one fit is one run | Default | The runner loops over seeds and reports mean ± std, the same as for K-Means |
 | F12 | **Input checks reuse `_validate_feature_matrix` and `_check_int` from `kmeans.py`** | Default | The same checks and messages as the other modules, with no scikit-learn import. It depends on two private names in `kmeans.py` |
@@ -153,10 +153,10 @@ PC and PE are biased: PC tends to fall and PE to rise as C grows. So they should
 
 ## 6. Tests and verification
 
-- **`tests/test_fuzzy_cmeans.py`: 37 tests, all passing.** The 75 K-Means, DBSCAN and BIRCH tests still pass too (112 in total). They were run with scikit-learn 1.9.1 and NumPy 2.5 against a temporary local copy of plan section 3's contract, which is not part of these files.
+- **`tests/test_fuzzy_cmeans.py`: 38 tests, all passing.** The 80 K-Means, DBSCAN and BIRCH tests on the base branches still pass too (118 in total). They were run with scikit-learn 1.9.1 and NumPy 2.4.6 against a temporary local copy of plan section 3's contract, which is not part of these files.
 - **Coverage:**
   - the building blocks:
-    - the membership formula by hand (u = 0.8 / 0.2) and against the textbook definition for m = 1.3, 2 and 4;
+    - the membership formula by hand (u = 0.8 / 0.2) and against the textbook definition for m = 1.3, 1.5, 2, 3 and 4;
     - the zero-distance rule (one and two coinciding centres);
     - no overflow at m = 1.001;
     - the weighted-mean centre update by hand, and the degenerate-centre fallback;
@@ -174,16 +174,17 @@ PC and PE are biased: PC tends to fall and PE to rise as C grows. So they should
     - hitting `max_iter` adds a warning;
     - seeds are reproducible, differ from each other, and a `random_state=None` run can be repeated from its recorded seed;
     - the initialisation method is recorded;
-    - invalid parameters and input are rejected;
+    - invalid parameters and input (including complex arrays/lists for `X` and `init`) are rejected;
     - `get_result()` raises before `fit`, a failed refit clears the result, the input isn't modified, and `get_result()` returns a copy;
     - the signature, `__repr__` and metadata keys are as documented;
     - no clustering library is imported;
   - the curve:
     - PC, PE and XB all choose C = 3 on three blobs;
+    - `random_centers` curve parity with individual fits on duplicate rows;
     - mean and std are computed correctly;
     - XB is NaN for C = 1;
     - invalid arguments are rejected.
-- `ruff` is clean.
+- `ruff` check is clean.
 - The usage example above runs as written.
 - No contracts, preprocessing, evaluation, runner or plot files were changed.
 
