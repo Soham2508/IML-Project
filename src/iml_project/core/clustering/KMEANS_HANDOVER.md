@@ -2,7 +2,7 @@
 
 K-Means (assignment task 4) was moved from Soham to Luis. This note records what was built, the decisions taken and their implications, and the decisions that are still open for Soham. It covers the six handover items from plan section 10.
 
-**Status (27 Nov 2026):** the implementation and its tests are complete. K-Means has **not yet been run on the real datasets**: that needs the data adapter, the CMC file and the experiment runner (see the open decisions in section 8).
+**Status (29 Nov 2026):** the implementation and its tests are complete and optimized. K-Means has **not yet been run on the real datasets**: that needs the data adapter, the CMC file and the experiment runner (see the open decisions in section 8).
 
 ## 1. Scope
 
@@ -16,13 +16,13 @@ K-Means (assignment task 4) was moved from Soham to Luis. This note records what
 
 ## 2. Branch, pull request and files
 
-- **Branch:** `user/luisdavidantonio/kmeans`, created from `user/luisdavidantonio/clustering-dbscan-birch` (`bfe1692`), with one commit on top (`3b2eca1`).
+- **Branch:** `user/luisdavidantonio/kmeans`, cleanly stacked on top of `user/luisdavidantonio/clustering-dbscan-birch`.
 - **Pull request:** opened with base `user/luisdavidantonio/clustering-dbscan-birch`, as a GitHub stack on top of **#12** (DBSCAN/BIRCH). Merge #12 first; the stack then retargets the K-Means pull request to `main`.
 
 | File | Contents |
 |---|---|
 | `src/iml_project/core/clustering/kmeans.py` | `KMeansClusterer`, the helper `elbow_curve`, the distance functions `squared_euclidean` and `manhattan`, and the centroid functions `mean_centroid` and `median_centroid` |
-| `tests/test_kmeans.py` | 32 `unittest` tests |
+| `tests/test_kmeans.py` | 34 `unittest` tests |
 | `src/iml_project/core/clustering/__init__.py` | Docstring now mentions K-Means; no code |
 | `src/iml_project/core/clustering/KMEANS_HANDOVER.md` | This note |
 | `.gitignore` | Adds `.DS_Store`. Unrelated to K-Means; it went into the same commit |
@@ -92,20 +92,21 @@ print(result.n_clusters, result.metadata["inertia"], result.execution_time)
 
 The algorithm is Lloyd's algorithm, following the course's basic K-Means (session 2, slide 7): "select K points as initial centroids; repeat: form K clusters by assigning each point to its closest centroid, recompute the centroid of each cluster; until centroids do not change."
 
-1. **Boundary.** `fit(X)` validates `X`: it must be a non-empty 2-D array of finite numbers, or a `TypeError`/`ValueError` is raised. It then converts `X` **once** to nested Python lists (`X.tolist()`). Everything after this step is plain Python.
+1. **Boundary.** `fit(X)` validates `X`: it must be a non-empty 2-D array of finite real numbers (rejecting complex inputs with `TypeError` and using a zero-allocation `np.isfinite(X_valid.sum())` fast path on a C-contiguous `float64` copy). It then converts `X` **once** to nested Python lists (`X.tolist()`). Everything after this step is plain Python.
 2. **Forgy initialisation (`init="random"`).**
    - Duplicate rows are removed, keeping their order.
    - Then `random.Random(seed).sample(distinct_rows, K)` picks K different rows as the starting centroids.
    - Distinct rows matter because CMC has 44 duplicated rows: two identical starting centroids would leave one cluster empty.
    - If there are fewer than K distinct rows, a `ValueError` is raised.
    - The seed actually used is stored, including when `random_state=None`.
-3. **Assignment.** For each point, the distance to each centroid is computed in a plain loop and the smallest wins. Ties go to the lowest cluster index (strict `<`).
+3. **Assignment.** For each point, the distance to each centroid is computed in an inlined pure-Python loop and the smallest wins. Ties always go to the lowest cluster index.
+   - On iterations ≥ 2, each point's previous centroid is evaluated first, and partial distance sums abort early as soon as they cannot beat the current best (exact pruning, bit-for-bit identical labels and distances).
    - For squared Euclidean, the distance is Σ(aⱼ − bⱼ)², never square-rooted, because the square root doesn't change which centroid is closest.
    - For Manhattan, it's Σ|aⱼ − bⱼ|.
-4. **Update.** Each centroid becomes the per-feature **mean** of its points (`math.fsum(column) / n`), or the per-feature **median** (`statistics.median`) for Manhattan.
+4. **Update.** Points are grouped directly per cluster in one pass, and each centroid becomes the per-feature **mean** of its points (`math.fsum(column) / n`), or the per-feature **median** (`statistics.median`) for Manhattan.
 5. **Empty clusters.** If a cluster has no points, its centroid moves to the point farthest from its own centroid. That point must come from a cluster that keeps at least one other point. Each point is used once, and every event is logged with the iteration, cluster, point index and distance.
 6. **Stopping.** After each update, the points are reassigned. If **no label changed**, the next centroids would be identical, so the run stops with `converged=True`. Otherwise it stops after `max_iter` iterations with `converged=False` and a warning.
-7. **Restarts.** `n_init` runs use consecutive draws from the same seeded generator, and the lowest-objective run is kept. The default is `n_init=1`, so one fit is one run.
+7. **Restarts & elbow curve.** `n_init` runs use consecutive draws from the same seeded generator, and the lowest-objective run is kept. The default is `n_init=1`, so one fit is one run. `elbow_curve` validates `X`, converts it to lists, and deduplicates rows once across all `(K, seed)` combinations instead of repeating per fit.
 8. **Result.** The labels and centroids are converted back to NumPy arrays and packed into a `ClusterResult`.
 
 **Why both steps never increase the objective.**
@@ -143,10 +144,11 @@ So the objective never increases, and there are finitely many partitions, so eve
 
 ## 6. Tests and verification
 
-- **`tests/test_kmeans.py`: 32 tests, all passing.** The 43 DBSCAN/BIRCH tests still pass too (75 in total). They were run with scikit-learn 1.9.1 and NumPy 2.5 against a temporary local copy of plan section 3's contract, which was **not committed**.
+- **`tests/test_kmeans.py`: 34 tests, all passing.** The 46 DBSCAN/BIRCH tests on the base branch still pass too (80 in total). They were run with scikit-learn 1.9.1 and NumPy 2.4.6 against a temporary local copy of plan section 3's contract, which was **not committed**.
 - **Coverage:**
   - three blobs are recovered;
   - every point is assigned to its nearest final centroid (both metrics);
+  - pruned previous-centroid-first assignment preserves exact lowest-index tie-breaking (both metrics);
   - converged centroids are the means, or the medians for Manhattan;
   - the objective history never increases (both metrics, 5 seeds each);
   - the inertia equals the recomputed SSE;
@@ -158,14 +160,14 @@ So the objective never increases, and there are finitely many partitions, so eve
   - `n_init` keeps the lowest objective;
   - empty clusters are refilled with the farthest point, including two at once;
   - hitting `max_iter` adds a warning;
-  - invalid parameters and input are rejected;
+  - invalid parameters and input (including complex arrays/lists for `X` and `init`) are rejected;
   - NumPy integers are accepted as parameters;
   - `get_result()` raises before `fit`, and a failed refit clears the result;
   - the input array isn't modified, and `get_result()` returns a copy;
   - the signature, `__repr__` and metadata keys are as documented;
   - the module imports only the standard library, NumPy and `work3`;
-  - `elbow_curve`'s values and argument checks.
-- `ruff` is clean.
+  - `elbow_curve`'s values, parity with individual fits, and argument checks.
+- `ruff` check is clean.
 - The usage example above runs as written.
 - No contracts, preprocessing, evaluation, runner or plot files were changed.
 
@@ -194,7 +196,7 @@ So the objective never increases, and there are finitely many partitions, so eve
 | O7 | **K-Means++ reusing this code.** K-Means++ differs only in initialisation | Soham's `kmeans_plus_plus.py` can pass its seeded centroids to `KMeansClusterer(init=centroids)`, or reuse `_lloyd`, so both variants share the same assignment, update and stopping code. Or he writes it independently | Reuse it. The comparison between K-Means and K-Means++ then isolates the effect of initialisation |
 | O8 | **The import chain loads scikit-learn.** `iml_project/core/__init__.py` (Work 2) imports classifiers built on scikit-learn, so *any* import from `iml_project.core.…`, including `kmeans`, loads scikit-learn indirectly, even though K-Means never uses it | Accept it and mention it, or make `core/__init__.py` import lazily, or move the Work 3 clustering code out of `iml_project.core` | Accept it and mention it. Changing the Work 2 package is risky this close to the deadline |
 | O9 | **Data files.** Only the fold folders of grid and heart-statlog exist in `data/`; `data/cmc.arff` is missing | Restore the single ARFF files (the plan warns not to concatenate folds without checking) | Restore `data/cmc.arff` and the single grid and heart-statlog files before running experiments |
-| O10 | **Merge order** | #12 (DBSCAN/BIRCH), then the K-Means pull request, which is stacked on it | Merge #12 on the website first. If it's squash-merged and the K-Means pull request isn't rebased automatically, run `git rebase --onto origin/main bfe1692 user/luisdavidantonio/kmeans` and force-push |
+| O10 | **Merge order** | #12 (DBSCAN/BIRCH), then the K-Means pull request, which is stacked on it | Merge #12 on the website first. If it's squash-merged and the K-Means pull request isn't rebased automatically, run `git rebase --onto origin/main origin/user/luisdavidantonio/clustering-dbscan-birch user/luisdavidantonio/kmeans` and force-push (`--force-with-lease`) |
 | O11 | **The `.gitignore` change** (adding `.DS_Store`) went into the K-Means commit | Keep it, or ask Luis to move it into its own commit | Keep it. It's harmless and stops macOS files being committed |
 
 ## 9. Next steps

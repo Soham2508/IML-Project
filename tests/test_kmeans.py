@@ -239,6 +239,8 @@ class KMeansClustererTests(unittest.TestCase):
             ({"init": None}, TypeError),
             ({"init": [[0.0, 0.0]]}, ValueError),  # 1 centroid for n_clusters=3
             ({"init": [[np.nan, 0.0]] * 3}, ValueError),
+            ({"init": np.array([[1 + 2j, 0.0]] * 3)}, TypeError),
+            ({"init": [[1 + 2j, 0.0]] * 3}, TypeError),
             ({"init": [0.0, 1.0, 2.0]}, ValueError),  # 1-D
             ({"random_state": -1}, ValueError),
             ({"random_state": False}, TypeError),
@@ -258,6 +260,8 @@ class KMeansClustererTests(unittest.TestCase):
         cases = [
             (None, TypeError),
             ([["a", "b"]], TypeError),
+            (np.array([[1 + 2j, 0.0], [3.0, 4.0]]), TypeError),
+            ([[1 + 2j, 0.0], [3.0, 4.0]], TypeError),
             (np.zeros(5), ValueError),
             (np.zeros((0, 2)), ValueError),
             (np.array([[0.0, np.nan], [1.0, 1.0]]), ValueError),
@@ -372,6 +376,32 @@ class ElbowCurveTests(unittest.TestCase):
             elbow_curve(X, k_values=3, seeds=[0])  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
             elbow_curve(X, k_values=[2], seeds=[0], metric="cosine")
+
+    def test_elbow_curve_matches_individual_fits(self) -> None:
+        X, _ = _three_blobs(n_per_blob=25)
+        for metric in ("sqeuclidean", "manhattan"):
+            curve = elbow_curve(X, k_values=[1, 2, 3], seeds=[0, 1], metric=metric)
+            for row, k in zip(curve["objective_per_seed"], [1, 2, 3]):
+                for objective_val, seed in zip(row, [0, 1]):
+                    model = KMeansClusterer(
+                        n_clusters=k, metric=metric, random_state=seed
+                    ).fit(X)
+                    self.assertEqual(objective_val, model.inertia_)
+
+    def test_pruned_assign_preserves_lowest_index_ties(self) -> None:
+        # Equidistant centroids (0 and 2 both at distance 1 from [1.0, 0.0])
+        points = [[1.0, 0.0], [0.0, 0.0], [2.0, 0.0]]
+        centroids = [[0.0, 0.0], [5.0, 0.0], [2.0, 0.0]]
+        for metric_fn in (squared_euclidean, manhattan):
+            labels_fresh, dists_fresh = kmeans_module._assign(
+                points, centroids, metric_fn
+            )
+            labels_prev, dists_prev = kmeans_module._assign(
+                points, centroids, metric_fn, prev_labels=[2, 1, 0]
+            )
+            self.assertEqual(labels_fresh, [0, 0, 2])
+            self.assertEqual(labels_prev, labels_fresh)
+            self.assertEqual(dists_prev, dists_fresh)
 
 
 if __name__ == "__main__":

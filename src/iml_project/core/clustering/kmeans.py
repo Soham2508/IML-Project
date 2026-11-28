@@ -137,17 +137,20 @@ ALGORITHM_NAMES: dict[str, str] = {
 
 
 def _validate_feature_matrix(X: Any) -> npt.NDArray[np.float64]:
-    """Return a validated float64 copy of ``X``; the caller's array is never mutated.
+    """Return a validated C-contiguous float64 copy of ``X``; caller is never mutated.
 
     Same checks and messages as the DBSCAN/BIRCH wrappers, kept local so this
     module never imports scikit-learn. Raises ``TypeError`` if ``X`` is not
-    numeric and ``ValueError`` if it is not a non-empty 2-D array of finite
-    values.
+    real numeric and ``ValueError`` if it is not a non-empty 2-D array of
+    finite values.
     """
     if X is None:
         raise TypeError("X must be a 2-D numeric array, got None.")
     try:
-        X_valid = np.array(X, dtype=np.float64, copy=True)
+        raw = np.asarray(X)
+        if np.iscomplexobj(raw):
+            raise TypeError("X must contain real numeric values, got complex values.")
+        X_valid = np.array(raw, dtype=np.float64, copy=True, order="C")
     except (TypeError, ValueError) as exc:
         raise TypeError(f"X must be convertible to a float64 array: {exc}") from exc
     if X_valid.ndim != 2:
@@ -157,7 +160,7 @@ def _validate_feature_matrix(X: Any) -> npt.NDArray[np.float64]:
         )
     if X_valid.shape[0] == 0 or X_valid.shape[1] == 0:
         raise ValueError(f"X must be non-empty, got shape {X_valid.shape}.")
-    if not np.all(np.isfinite(X_valid)):
+    if not np.isfinite(X_valid.sum()) and not np.all(np.isfinite(X_valid)):
         raise ValueError(
             "X contains NaN or infinite values; impute or drop them first."
         )
@@ -185,7 +188,12 @@ def _validate_init(init: Any, n_clusters: int) -> str | list[Point]:
     if init is None:
         raise TypeError("init must be 'random' or an array of centroids, got None.")
     try:
-        centroids = np.array(init, dtype=np.float64, copy=True)
+        raw = np.asarray(init)
+        if np.iscomplexobj(raw):
+            raise TypeError(
+                "init must contain real numeric values, got complex values."
+            )
+        centroids = np.array(raw, dtype=np.float64, copy=True)
     except (TypeError, ValueError) as exc:
         raise TypeError(f"init must be convertible to a float64 array: {exc}") from exc
     if centroids.ndim != 2 or centroids.shape[1] == 0:
@@ -251,15 +259,181 @@ def _forgy_init(
     return [list(point) for point in rng.sample(distinct_points, n_clusters)]
 
 
+def _assign_sqeuclidean(
+    points: list[Point],
+    centroids: list[Point],
+    prev_labels: list[int] | None,
+) -> tuple[list[int], list[float]]:
+    """Inlined squared-Euclidean assignment with early-exit partial-sum pruning."""
+    if len(centroids) == 1:
+        c0 = centroids[0]
+        distances: list[float] = []
+        append_d = distances.append
+        for point in points:
+            total = 0.0
+            for a_j, b_j in zip(point, c0):
+                diff = a_j - b_j
+                total += diff * diff
+            append_d(total)
+        return [0] * len(points), distances
+
+    labels: list[int] = []
+    distances = []
+    append_l = labels.append
+    append_d = distances.append
+    indexed = list(enumerate(centroids))
+
+    if prev_labels is None:
+        c0 = centroids[0]
+        rest = indexed[1:]
+        for point in points:
+            best_k = 0
+            best_d = 0.0
+            for a_j, b_j in zip(point, c0):
+                diff = a_j - b_j
+                best_d += diff * diff
+            for k, centroid in rest:
+                total = 0.0
+                for a_j, b_j in zip(point, centroid):
+                    diff = a_j - b_j
+                    total += diff * diff
+                    if total >= best_d:
+                        break
+                else:
+                    if total < best_d:
+                        best_k = k
+                        best_d = total
+            append_l(best_k)
+            append_d(best_d)
+        return labels, distances
+
+    for point, best_k in zip(points, prev_labels):
+        c_prev = centroids[best_k]
+        best_d = 0.0
+        for a_j, b_j in zip(point, c_prev):
+            diff = a_j - b_j
+            best_d += diff * diff
+        for k, centroid in indexed:
+            if k == best_k:
+                continue
+            total = 0.0
+            if k < best_k:
+                for a_j, b_j in zip(point, centroid):
+                    diff = a_j - b_j
+                    total += diff * diff
+                    if total > best_d:
+                        break
+                else:
+                    if total <= best_d:
+                        best_k = k
+                        best_d = total
+            else:
+                for a_j, b_j in zip(point, centroid):
+                    diff = a_j - b_j
+                    total += diff * diff
+                    if total >= best_d:
+                        break
+                else:
+                    if total < best_d:
+                        best_k = k
+                        best_d = total
+        append_l(best_k)
+        append_d(best_d)
+    return labels, distances
+
+
+def _assign_manhattan(
+    points: list[Point],
+    centroids: list[Point],
+    prev_labels: list[int] | None,
+) -> tuple[list[int], list[float]]:
+    """Inlined Manhattan assignment with early-exit partial-sum pruning."""
+    if len(centroids) == 1:
+        c0 = centroids[0]
+        distances: list[float] = []
+        append_d = distances.append
+        for point in points:
+            total = 0.0
+            for a_j, b_j in zip(point, c0):
+                total += abs(a_j - b_j)
+            append_d(total)
+        return [0] * len(points), distances
+
+    labels: list[int] = []
+    distances = []
+    append_l = labels.append
+    append_d = distances.append
+    indexed = list(enumerate(centroids))
+
+    if prev_labels is None:
+        c0 = centroids[0]
+        rest = indexed[1:]
+        for point in points:
+            best_k = 0
+            best_d = 0.0
+            for a_j, b_j in zip(point, c0):
+                best_d += abs(a_j - b_j)
+            for k, centroid in rest:
+                total = 0.0
+                for a_j, b_j in zip(point, centroid):
+                    total += abs(a_j - b_j)
+                    if total >= best_d:
+                        break
+                else:
+                    if total < best_d:
+                        best_k = k
+                        best_d = total
+            append_l(best_k)
+            append_d(best_d)
+        return labels, distances
+
+    for point, best_k in zip(points, prev_labels):
+        c_prev = centroids[best_k]
+        best_d = 0.0
+        for a_j, b_j in zip(point, c_prev):
+            best_d += abs(a_j - b_j)
+        for k, centroid in indexed:
+            if k == best_k:
+                continue
+            total = 0.0
+            if k < best_k:
+                for a_j, b_j in zip(point, centroid):
+                    total += abs(a_j - b_j)
+                    if total > best_d:
+                        break
+                else:
+                    if total <= best_d:
+                        best_k = k
+                        best_d = total
+            else:
+                for a_j, b_j in zip(point, centroid):
+                    total += abs(a_j - b_j)
+                    if total >= best_d:
+                        break
+                else:
+                    if total < best_d:
+                        best_k = k
+                        best_d = total
+        append_l(best_k)
+        append_d(best_d)
+    return labels, distances
+
+
 def _assign(
     points: list[Point],
     centroids: list[Point],
     distance: Callable[[Sequence[float], Sequence[float]], float],
+    prev_labels: list[int] | None = None,
 ) -> tuple[list[int], list[float]]:
     """Assign each point to its closest centroid (ties: lowest index).
 
     Returns the labels and each point's distance to its assigned centroid.
     """
+    if distance is squared_euclidean:
+        return _assign_sqeuclidean(points, centroids, prev_labels)
+    if distance is manhattan:
+        return _assign_manhattan(points, centroids, prev_labels)
+
     labels: list[int] = []
     distances: list[float] = []
     for point in points:
@@ -289,18 +463,18 @@ def _update_centroids(
     among clusters that keep at least one other point. Each point is used at
     most once, so several empty clusters get different points.
     """
-    members: list[list[int]] = [[] for _ in range(n_clusters)]
-    for index, label in enumerate(labels):
-        members[label].append(index)
+    member_points: list[list[Point]] = [[] for _ in range(n_clusters)]
+    for point, label in zip(points, labels):
+        member_points[label].append(point)
 
     new_centroids: list[Point | None] = [
-        centroid_of([points[i] for i in member_ids]) if member_ids else None
-        for member_ids in members
+        centroid_of(cluster_pts) if cluster_pts else None
+        for cluster_pts in member_points
     ]
 
-    empty_clusters = [k for k in range(n_clusters) if not members[k]]
+    empty_clusters = [k for k in range(n_clusters) if not member_points[k]]
     if empty_clusters:
-        sizes = [len(member_ids) for member_ids in members]
+        sizes = [len(cluster_pts) for cluster_pts in member_points]
         # Farthest first; sorted() is stable, so ties keep the lowest index first.
         candidates = iter(sorted(range(len(points)), key=lambda i: -distances[i]))
         for k in empty_clusters:
@@ -360,7 +534,7 @@ def _lloyd(
         centroids = _update_centroids(
             points, labels, distances, n_clusters, centroid_of, iteration, events
         )
-        new_labels, distances = _assign(points, centroids, distance)
+        new_labels, distances = _assign(points, centroids, distance, prev_labels=labels)
         history.append(math.fsum(distances))
         n_iter = iteration
         if new_labels == labels:  # nothing moved: centroids would not change
@@ -498,7 +672,10 @@ class KMeansClusterer:
                 f"Did not converge within max_iter={self.max_iter} iterations; "
                 "labels and centroids are those of the last iteration."
             )
-        n_produced = len(set(best.labels))
+        sizes = [0] * self.n_clusters
+        for label in best.labels:
+            sizes[label] += 1
+        n_produced = sum(1 for count in sizes if count)
         if n_produced < self.n_clusters:
             warnings_list.append(
                 f"Only {n_produced} of {self.n_clusters} clusters are non-empty."
@@ -506,9 +683,6 @@ class KMeansClusterer:
 
         labels = np.asarray(best.labels, dtype=np.int64)
         centers = np.asarray(best.centroids, dtype=np.float64)
-        sizes = [0] * self.n_clusters
-        for label in best.labels:
-            sizes[label] += 1
 
         metadata: dict[str, Any] = {
             "parameters": self.get_params(),
@@ -603,14 +777,40 @@ def elbow_curve(
     if len(k_values) == 0 or len(seeds) == 0:
         raise ValueError("k_values and seeds must be non-empty.")
 
+    validated_ks = [_check_int("n_clusters", k, 1) for k in k_values]
+    validated_seeds = [_check_int("random_state", s, 0) for s in seeds]
+    max_iter_val = _check_int("max_iter", max_iter, 1)
+    if not isinstance(metric, str):
+        raise TypeError(f"metric must be a string, got {type(metric).__name__}.")
+    if metric not in VALID_METRICS:
+        raise ValueError(f"metric must be one of {VALID_METRICS}, got {metric!r}.")
+
+    X_valid = _validate_feature_matrix(X)
+    n_samples = X_valid.shape[0]
+    for k in validated_ks:
+        if k > n_samples:
+            raise ValueError(f"n_clusters={k} is larger than n_samples={n_samples}.")
+
+    points: list[Point] = X_valid.tolist()
+    distinct = list(dict.fromkeys(tuple(point) for point in points))
+    for k in validated_ks:
+        if len(distinct) < k:
+            raise ValueError(
+                f"n_clusters={k} but X has only {len(distinct)} "
+                "distinct rows; Forgy initialisation needs K distinct points."
+            )
+
+    distance = DISTANCES[metric]
+    centroid_of = CENTROID_FUNCTIONS[metric]
+
     per_k: list[list[float]] = []
-    for k in k_values:
+    for k in validated_ks:
         objectives = []
-        for seed in seeds:
-            model = KMeansClusterer(
-                n_clusters=k, metric=metric, max_iter=max_iter, random_state=seed
-            ).fit(X)
-            objectives.append(float(model.inertia_))
+        for seed in validated_seeds:
+            rng = random.Random(seed)
+            initial = _forgy_init(distinct, k, rng)
+            run = _lloyd(points, initial, distance, centroid_of, max_iter_val)
+            objectives.append(float(run.objective))
         per_k.append(objectives)
 
     means = [math.fsum(values) / len(values) for values in per_k]
@@ -619,8 +819,8 @@ def elbow_curve(
         for values, m in zip(per_k, means)
     ]
     return {
-        "k_values": [int(k) for k in k_values],
-        "seeds": [int(s) for s in seeds],
+        "k_values": validated_ks,
+        "seeds": validated_seeds,
         "metric": metric,
         "objective_name": OBJECTIVE_NAMES[metric],
         "objective_mean": means,
