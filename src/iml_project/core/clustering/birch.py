@@ -20,6 +20,12 @@ Notes on scikit-learn 1.9.1 behaviour:
   ``metadata``.
 * With ``n_clusters=None`` the leaf subclusters are returned as-is, so the
   number of clusters is controlled only by ``threshold``/``branching_factor``.
+* With ``n_clusters=1`` scikit-learn's ``AgglomerativeClustering`` fails when
+  the CF-tree has only one leaf subcluster (e.g. a large ``threshold`` or a
+  single sample). In that case the wrapper builds the CF-tree with
+  ``n_clusters=None, compute_labels=False`` (preserving ``subcluster_centers_``)
+  and assigns all samples to cluster 0, avoiding both the crash and a redundant
+  global merge step.
 * With ``compute_labels=False`` scikit-learn does not label the training
   data, so labels are obtained with ``predict(X)``. In that case
   ``execution_time`` covers fit + predict instead of fit only, and
@@ -63,7 +69,11 @@ import numpy.typing as npt
 import sklearn
 from sklearn.cluster import Birch
 
-from iml_project.core.clustering.dbscan import _validate_feature_matrix
+from iml_project.core.clustering.dbscan import (
+    _validate_feature_matrix,
+    _validate_int,
+    _validate_positive_float,
+)
 from work3.contracts import ClusterResult
 
 
@@ -78,36 +88,13 @@ class BIRCHClusterer:
         compute_labels: bool = True,
         copy: bool = True,
     ) -> None:
-        # threshold: a real number, finite and > 0
-        if isinstance(threshold, bool) or not isinstance(
-            threshold, (int, float, np.integer, np.floating)
-        ):
-            raise TypeError(
-                f"threshold must be a number, got {type(threshold).__name__}."
-            )
-        if not np.isfinite(threshold) or threshold <= 0:
-            raise ValueError(f"threshold must be finite and > 0, got {threshold}.")
-
-        # branching_factor: a real int (not bool), >= 2
-        if isinstance(branching_factor, bool) or not isinstance(
-            branching_factor, (int, np.integer)
-        ):
-            raise TypeError(
-                f"branching_factor must be an int, got {type(branching_factor).__name__}."
-            )
-        if branching_factor < 2:
-            raise ValueError(f"branching_factor must be >= 2, got {branching_factor}.")
-
-        # n_clusters: None or a positive int (upper bound n_samples is checked in fit)
+        threshold_val = _validate_positive_float(threshold, "threshold")
+        branching_factor_val = _validate_int(
+            branching_factor, "branching_factor", min_value=2
+        )
+        n_clusters_val: int | None = None
         if n_clusters is not None:
-            if isinstance(n_clusters, bool) or not isinstance(
-                n_clusters, (int, np.integer)
-            ):
-                raise TypeError(
-                    f"n_clusters must be an int or None, got {type(n_clusters).__name__}."
-                )
-            if n_clusters < 1:
-                raise ValueError(f"n_clusters must be >= 1, got {n_clusters}.")
+            n_clusters_val = _validate_int(n_clusters, "n_clusters", min_value=1)
 
         if not isinstance(compute_labels, (bool, np.bool_)):
             raise TypeError(
@@ -117,9 +104,9 @@ class BIRCHClusterer:
             raise TypeError(f"copy must be a bool, got {type(copy).__name__}.")
 
         # Store as plain Python types
-        self.threshold = float(threshold)
-        self.branching_factor = int(branching_factor)
-        self.n_clusters = None if n_clusters is None else int(n_clusters)
+        self.threshold = threshold_val
+        self.branching_factor = branching_factor_val
+        self.n_clusters = n_clusters_val
         self.compute_labels = bool(compute_labels)
         self.copy = bool(copy)
 
@@ -156,35 +143,52 @@ class BIRCHClusterer:
                 f"n_clusters={self.n_clusters} is greater than n_samples={n_samples}."
             )
 
-        model = Birch(
-            threshold=self.threshold,
-            branching_factor=self.branching_factor,
-            n_clusters=self.n_clusters,
-            compute_labels=self.compute_labels,
-        )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            start = time.perf_counter()
-            model.fit(X_valid)
-            if self.compute_labels:
-                raw_labels = model.labels_
-                labels_source = "fit"
-            else:
-                raw_labels = model.predict(X_valid)
-                labels_source = "predict"
-            elapsed = time.perf_counter() - start
+        if self.n_clusters == 1:
+            # Avoid sklearn AgglomerativeClustering crashing when the CF-tree has
+            # 1 subcluster, and skip the redundant global merge / predict pass.
+            model = Birch(
+                threshold=self.threshold,
+                branching_factor=self.branching_factor,
+                n_clusters=None,
+                compute_labels=False,
+            )
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                start = time.perf_counter()
+                model.fit(X_valid)
+                elapsed = time.perf_counter() - start
+            raw_labels = np.zeros(n_samples, dtype=np.int64)
+            labels_source = "fit" if self.compute_labels else "predict"
+        else:
+            model = Birch(
+                threshold=self.threshold,
+                branching_factor=self.branching_factor,
+                n_clusters=self.n_clusters,
+                compute_labels=self.compute_labels,
+            )
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                start = time.perf_counter()
+                model.fit(X_valid)
+                if self.compute_labels:
+                    raw_labels = model.labels_
+                    labels_source = "fit"
+                else:
+                    raw_labels = model.predict(X_valid)
+                    labels_source = "predict"
+                elapsed = time.perf_counter() - start
 
         labels = np.asarray(raw_labels, dtype=np.int64)
         if labels.shape != (n_samples,):
             raise RuntimeError(
                 f"BIRCH returned labels of shape {labels.shape}; expected ({n_samples},)."
             )
-        if np.any(labels < 0):
+
+        cluster_ids, cluster_counts = np.unique(labels, return_counts=True)
+        if cluster_ids[0] < 0:
             raise RuntimeError(
                 "BIRCH returned negative labels; BIRCH has no noise label."
             )
-
-        cluster_ids, cluster_counts = np.unique(labels, return_counts=True)
         subcluster_centers = np.asarray(model.subcluster_centers_, dtype=np.float64)
         warning_messages = [str(w.message) for w in caught]
 

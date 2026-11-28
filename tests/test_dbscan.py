@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 from sklearn.cluster import DBSCAN
 from sklearn.datasets import make_blobs
+from sklearn.neighbors import NearestNeighbors
 
 from iml_project.core.clustering.dbscan import (
     EXCLUDED_METRICS,
@@ -175,6 +176,8 @@ class DBSCANClustererTests(unittest.TestCase):
             (np.array([[0.0, np.nan], [1.0, 1.0]]), ValueError),
             (np.array([[0.0, np.inf], [1.0, 1.0]]), ValueError),
             (np.array([["a", "b"], ["c", "d"]]), TypeError),
+            (np.array([[1 + 2j, 3 + 0j], [4 + 0j, 5 + 0j]]), TypeError),
+            ([[1 + 2j, 3.0], [4.0, 5.0]], TypeError),
             (None, TypeError),
         ]
         for X, error in cases:
@@ -404,6 +407,33 @@ class DBSCANHelperTests(unittest.TestCase):
             k_distance_curve(X, k=5, metric="minkowski")
         with self.assertRaises(ValueError):
             k_distance_curve(X, k=5, metric="precomputed")
+
+    def test_k_distance_curve_matches_explicit_query_with_duplicates(self) -> None:
+        X, _ = _blobs_with_outliers()
+        X_dup = np.vstack([X[:30], X[:30]])
+        for metric, params in (
+            ("euclidean", None),
+            ("manhattan", None),
+            ("cosine", None),
+            ("minkowski", {"p": 3}),
+            ("minkowski", {"p": float("inf")}),
+        ):
+            for k in (1, 2, 5, X_dup.shape[0]):
+                with self.subTest(metric=metric, params=params, k=k):
+                    curve = k_distance_curve(
+                        X_dup, k=k, metric=metric, metric_params=params
+                    )
+                    if metric == "minkowski":
+                        assert params is not None
+                        nn = NearestNeighbors(
+                            n_neighbors=k, metric=metric, p=params["p"]
+                        )
+                    else:
+                        nn = NearestNeighbors(
+                            n_neighbors=k, metric=metric, metric_params=params
+                        )
+                    expected = np.sort(nn.fit(X_dup).kneighbors(X_dup)[0][:, -1])
+                    np.testing.assert_allclose(curve, expected)
 
 
 if __name__ == "__main__":

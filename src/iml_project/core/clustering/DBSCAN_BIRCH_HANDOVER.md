@@ -2,7 +2,7 @@
 
 DBSCAN (assignment task 2) and BIRCH (task 3) are Luis's part of the work plan (section 4). This note records what was built, the decisions taken and their implications, and the decisions that are still open for Soham. It covers the six handover items from plan section 10 and the checklist in plan section 4.3.
 
-**Status (27 Nov 2026):** both wrappers and their tests are complete. Preliminary DBSCAN runs on grid and heart-statlog are summarised in section 7. **CMC has not been run yet**, because its data file is missing (O6).
+**Status (29 Nov 2026):** both wrappers and their tests are complete and optimized. Preliminary DBSCAN runs on grid and heart-statlog are summarised in section 7. **CMC has not been run yet**, because its data file is missing (O6).
 
 ## 1. Scope
 
@@ -19,11 +19,11 @@ DBSCAN (assignment task 2) and BIRCH (task 3) are Luis's part of the work plan (
 
 | File | Contents |
 |---|---|
-| `src/iml_project/core/clustering/dbscan.py` | `DBSCANClusterer`, the helpers `compatible_algorithms(metric)` and `k_distance_curve(X, k, metric, metric_params)`, the shared input validator `_validate_feature_matrix(X)`, and the constants `METRIC_ALGORITHMS`, `EXCLUDED_METRICS`, `REQUIRED_METRIC_PARAMS`, `VALID_ALGORITHMS`, `TREE_ALGORITHMS`, `NOISE_LABEL` |
-| `src/iml_project/core/clustering/birch.py` | `BIRCHClusterer`, which imports `_validate_feature_matrix` from `dbscan.py` |
+| `src/iml_project/core/clustering/dbscan.py` | `DBSCANClusterer`, the helpers `compatible_algorithms(metric)` and `k_distance_curve(X, k, metric, metric_params)`, the shared private validators (`_validate_feature_matrix`, `_validate_positive_float`, `_validate_int`), and the constants `METRIC_ALGORITHMS`, `EXCLUDED_METRICS`, `REQUIRED_METRIC_PARAMS`, `VALID_ALGORITHMS`, `TREE_ALGORITHMS`, `NOISE_LABEL` |
+| `src/iml_project/core/clustering/birch.py` | `BIRCHClusterer`, which imports the shared private validators from `dbscan.py` |
 | `src/iml_project/core/clustering/__init__.py` | Package marker; exports nothing |
-| `tests/test_dbscan.py` | 27 `unittest` tests |
-| `tests/test_birch.py` | 16 `unittest` tests |
+| `tests/test_dbscan.py` | 28 `unittest` tests |
+| `tests/test_birch.py` | 18 `unittest` tests |
 | `src/iml_project/core/clustering/DBSCAN_BIRCH_HANDOVER.md` | This note |
 
 The folder `src/iml_project/core/clustering/` replaces the plan's `src/work3/clustering/`, as agreed in the team discussion. Nothing else in the Work 2 package was changed.
@@ -123,11 +123,11 @@ print(f"BIRCH: {result.n_clusters} clusters (requested {requested})")
    - NumPy scalars are accepted.
    - The values are stored as plain Python types.
 2. **`fit(X)` first clears any previous result**, so a failed refit can't leave a stale one behind.
-3. **`_validate_feature_matrix(X)` builds a new float64 copy of `X`**, so the caller's array is never modified.
-   - Non-numeric input raises `TypeError`.
-   - Input that is not 2-D, is empty, or contains non-finite values raises `ValueError`.
+3. **`_validate_feature_matrix(X)` builds a new C-contiguous float64 copy of `X`**, so the caller's array is never modified and scikit-learn's Cython routines don't trigger a second copy on strided/Fortran inputs.
+   - Non-numeric or complex input raises `TypeError`.
+   - Input that is not 2-D, is empty, or contains non-finite values raises `ValueError` (checked with a zero-allocation `np.isfinite(X_valid.sum())` fast path before falling back to `np.all(np.isfinite(X_valid))`).
 4. **The scikit-learn estimator is built and fitted.** Only that call is timed, and any scikit-learn warnings are captured into `metadata["warnings"]` instead of being printed.
-5. **The labels are converted to `int64`, checked, and packed into a `ClusterResult`**, which `get_result()` returns as a deep copy.
+5. **The labels are converted to `int64`, checked and counted in a single `np.unique(..., return_counts=True)` pass, and packed into a `ClusterResult`**, which `get_result()` returns as a deep copy.
 
 **DBSCAN specifics.**
 - **Supported metrics.** Every string metric that `sklearn.cluster.DBSCAN` accepts and that runs on a feature matrix in scikit-learn 1.9.1 is supported: **23 metrics**. `METRIC_ALGORITHMS` records which search algorithms accept each one:
@@ -146,11 +146,12 @@ print(f"BIRCH: {result.n_clusters} clusters (requested {requested})")
 - **Other metric limits.** `haversine` needs exactly two features. The boolean metrics (dice, jaccard, rogerstanimoto, russellrao, sokalsneath, yule) are meant for binary data such as one-hot columns: scikit-learn treats every nonzero value as True, and warns about it only with `brute`.
 - **`min_samples` counts the point itself**, as in scikit-learn. `eps` is a neighbourhood radius, not a bound on a cluster's diameter, so clusters can chain.
 - **The `algorithm` parameter changes only run time and memory, never the labels.** A test checks that the labels are identical across all compatible algorithms for four metrics.
-- **`k_distance_curve` counts the point itself as its first neighbour**, matching scikit-learn's DBSCAN, so call it with `k = min_samples`. Choose `eps` near the knee of the curve.
+- **`k_distance_curve` counts the point itself as its first neighbour**, matching scikit-learn's DBSCAN, so call it with `k = min_samples`. Choose `eps` near the knee of the curve. For `k > 1`, it queries the fitted `NearestNeighbors` index with `n_neighbors = k - 1` and `kneighbors()` (skipping self-distance lookup and re-validation) and avoids redundant float64 copying.
 
 **BIRCH specifics.**
 - **Merge test.** BIRCH builds a CF-tree in which a subcluster absorbs a point only if its radius stays below `threshold`.
 - **Integer `n_clusters`.** scikit-learn then groups the leaf subclusters with a final `AgglomerativeClustering` step. If there are fewer leaf subclusters than requested, it produces fewer clusters and emits a `ConvergenceWarning`.
+- **`n_clusters=1`.** scikit-learn's `AgglomerativeClustering` raises `ValueError` if the CF-tree has only one leaf subcluster (e.g. a large `threshold` or `n_samples=1`). The wrapper builds the CF-tree with `n_clusters=None, compute_labels=False` (preserving `subcluster_centers_`) and assigns all samples to cluster 0, avoiding both the crash and a redundant global merge step (D15).
 - **`n_clusters=None`** returns the leaf subclusters directly, so `threshold` and `branching_factor` alone decide the number of clusters.
 - **`n_clusters` > `n_samples`** raises `ValueError` in `fit`, because the sample count is only known then.
 
@@ -169,31 +170,33 @@ All decisions below were Luis's.
 | D7 | **BIRCH keeps `copy` in the signature as a documented no-op**, recorded in metadata | Matches the plan's signature, although scikit-learn 1.9.1's `Birch` has no `copy` argument (it was deprecated in 1.6). The input is never modified whatever its value (see O4) |
 | D8 | **With BIRCH `compute_labels=False`, the labels come from `predict(X)`** | The timing then covers fit + predict, so it isn't directly comparable with a `compute_labels=True` run. `metadata["labels_source"]` says which applies |
 | D9 | **BIRCH records scikit-learn's warning plus the flag `fewer_clusters_than_requested`** | Filter degenerate runs on the flag. `n_clusters` is the number actually produced; `requested_n_clusters` and `n_subclusters` are in metadata |
-| D10 | **`birch.py` imports the private `_validate_feature_matrix` from `dbscan.py`** | Both wrappers always validate `X` identically, but BIRCH depends on `dbscan.py` and on a private name (see O7) |
+| D10 | **`birch.py` imports the shared private validators (`_validate_feature_matrix`, `_validate_positive_float`, `_validate_int`) from `dbscan.py`** | Both wrappers validate `X` and numeric parameters identically without duplicating checks, while keeping the single `birch.py` → `dbscan.py` private dependency (see O7) |
 | D11 | **Extra fitted attributes** (`labels_`, `subcluster_centers_`, `core_sample_indices_`) | They are additions outside the contract, not requirements |
 | D12 | **Defensive checks on the shape and sign of BIRCH's labels** | They can't trigger with current scikit-learn, so no test covers them |
 | D13 | **`get_result()` returns a deep copy, and `fit()` clears the previous result first** | Callers can't corrupt the stored result, and a failed refit can't leave a stale one. This was a real bug, caught by a test |
 | D14 | **Location `iml_project/core/clustering/`** instead of `work3/clustering/`, agreed by the team | `ClusterResult` is still imported from `work3.contracts`. If the contract ends up elsewhere, only that import line changes (O2) |
+| D15 | **BIRCH `n_clusters=1` fits the CF-tree with `n_clusters=None, compute_labels=False` and emits all-zero labels** | Avoids scikit-learn's `AgglomerativeClustering` crash when only one subcluster is produced (large `threshold` or `n_samples=1`) and skips an unnecessary global merge/predict pass while preserving `subcluster_centers_` and CF-tree fit timing |
 
 ## 6. Tests and verification
 
-**`tests/test_dbscan.py`: 27 tests.** They cover:
+**`tests/test_dbscan.py`: 28 tests.** They cover:
 - synthetic blobs with outliers, and noise labelled −1;
 - 5 `eps` × 4 `min_samples` values, and 4 metrics;
 - identical labels across every compatible search algorithm, for euclidean, manhattan, canberra and cosine;
 - every metric/algorithm pair checked against scikit-learn, and the required `metric_params`;
-- invalid parameters and input, `get_result()` before `fit`, the input never being modified, the metadata, and the signatures.
+- `k_distance_curve` monotonicity, `metric_params`, and parity against explicit `kneighbors(X)` queries with duplicate points;
+- invalid parameters and input (including complex arrays/lists), `get_result()` before `fit`, failed refits, the input never being modified, the metadata, and the signatures.
 
-**`tests/test_birch.py`: 16 tests.** They cover:
+**`tests/test_birch.py`: 18 tests.** They cover:
 - synthetic blobs;
 - a grid of 4 `threshold` × 3 `branching_factor` × 4 `n_clusters` values;
-- fewer clusters than requested, `compute_labels=False`, and `n_clusters` > `n_samples`;
-- invalid parameters and input, `get_result()` before `fit`, the input never being modified, the metadata, and the signatures.
+- fewer clusters than requested, `n_clusters=1` (with single subcluster and single sample), `compute_labels=False`, and `n_clusters` > `n_samples`;
+- invalid parameters (including `threshold=inf`) and input (including complex arrays), `get_result()` before `fit`, failed refits, the input never being modified, the metadata, and the signatures.
 
 **Verification:**
-- All 43 tests pass. They were run against a temporary local copy of plan section 3's contract, which is not part of these files.
+- All 46 tests pass. They were run against a temporary local copy of plan section 3's contract, which is not part of these files.
 - Tested on Python 3.11.18 (macOS) with the versions pinned in `requirements.txt` (`numpy==2.4.6`, `scikit-learn==1.9.1`). There are no new dependencies.
-- `ruff` is clean.
+- `ruff` check and format are clean.
 - The usage example above runs as written.
 - Run the tests from the project root: `python -m unittest tests.test_dbscan tests.test_birch`.
 

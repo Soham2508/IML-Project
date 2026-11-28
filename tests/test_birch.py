@@ -112,6 +112,7 @@ class BIRCHClustererTests(unittest.TestCase):
             ({"threshold": 0.0}, ValueError),
             ({"threshold": -0.5}, ValueError),
             ({"threshold": float("nan")}, ValueError),
+            ({"threshold": float("inf")}, ValueError),
             ({"threshold": "0.5"}, TypeError),
             ({"threshold": True}, TypeError),
             ({"branching_factor": 1}, ValueError),
@@ -135,6 +136,7 @@ class BIRCHClustererTests(unittest.TestCase):
             (np.empty((0, 2)), ValueError),
             (np.array([[0.0, np.nan], [1.0, 1.0]]), ValueError),
             (np.array([["a", "b"], ["c", "d"]]), TypeError),
+            (np.array([[1 + 2j, 3 + 0j], [4 + 0j, 5 + 0j]]), TypeError),
             (None, TypeError),
         ]
         for X, error in cases:
@@ -144,6 +146,34 @@ class BIRCHClustererTests(unittest.TestCase):
     def test_get_result_before_fit_raises(self) -> None:
         with self.assertRaises(RuntimeError):
             BIRCHClusterer().get_result()
+
+    def test_failed_refit_clears_previous_result(self) -> None:
+        clusterer = BIRCHClusterer().fit(self.X)
+        with self.assertRaises(ValueError):
+            clusterer.fit(np.array([1.0, 2.0]))
+        with self.assertRaises(RuntimeError):
+            clusterer.get_result()
+
+    def test_n_clusters_one_handles_single_subcluster_and_single_sample(self) -> None:
+        for X, threshold in (
+            (self.X, 100.0),
+            (self.X, 0.5),
+            (self.X[:1], 0.5),
+        ):
+            with self.subTest(n_samples=X.shape[0], threshold=threshold):
+                result = (
+                    BIRCHClusterer(threshold=threshold, n_clusters=1)
+                    .fit(X)
+                    .get_result()
+                )
+                self._check_result_invariants(result, X.shape[0])
+                self.assertEqual(result.n_clusters, 1)
+                self.assertFalse(result.metadata["fewer_clusters_than_requested"])
+                self.assertEqual(result.metadata["requested_n_clusters"], 1)
+                self.assertGreaterEqual(result.metadata["n_subclusters"], 1)
+                np.testing.assert_array_equal(
+                    result.labels, np.zeros(X.shape[0], dtype=np.int64)
+                )
 
     def test_input_is_not_mutated_even_with_copy_false(self) -> None:
         X_before = self.X.copy()
