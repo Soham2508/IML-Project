@@ -145,6 +145,7 @@ So the objective never increases, and there are finitely many partitions, so eve
 ## 6. Tests and verification
 
 - **`tests/test_kmeans.py`: 34 tests, all passing.** The 46 DBSCAN/BIRCH tests on the base branch still pass too (80 in total). They were run with scikit-learn 1.9.1 and NumPy 2.4.6 against a temporary local copy of plan section 3's contract, which was **not committed**.
+- **Dependencies:** There are no new dependencies (only Python standard library and NumPy from `requirements.txt`).
 - **Coverage:**
   - three blobs are recovered;
   - every point is assigned to its nearest final centroid (both metrics);
