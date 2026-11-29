@@ -154,6 +154,7 @@ PC and PE are biased: PC tends to fall and PE to rise as C grows. So they should
 ## 6. Tests and verification
 
 - **`tests/test_fuzzy_cmeans.py`: 38 tests, all passing.** The 80 K-Means, DBSCAN and BIRCH tests on the base branches still pass too (118 in total). They were run with scikit-learn 1.9.1 and NumPy 2.4.6 against a temporary local copy of plan section 3's contract, which is not part of these files.
+- **Dependencies:** There are no new dependencies (only Python standard library and NumPy from `requirements.txt`).
 - **Coverage:**
   - the building blocks:
     - the membership formula by hand (u = 0.8 / 0.2) and against the textbook definition for m = 1.3, 1.5, 2, 3 and 4;
