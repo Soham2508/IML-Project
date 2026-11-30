@@ -34,7 +34,8 @@ Distances and centroid updates
 
 Algorithm details
 -----------------
-* Initialisation (``init="random"``): Forgy, K *distinct* data rows chosen at
+* Initialisation (``init="random"``): MacQueen's second method (Celebi et al.,
+  2013), often attributed to Forgy: K *distinct* data rows chosen at
   random with ``random.Random(seed)``. Distinct rows prevent two identical
   starting centroids when the data contain duplicates (e.g. CMC). ``init`` can
   also be an explicit ``(n_clusters, n_features)`` array of starting
@@ -86,6 +87,11 @@ Information Theory, 28(2), 129-137.
 MacQueen, J. (1967). Some methods for classification and analysis of
 multivariate observations. In Proceedings of the Fifth Berkeley Symposium on
 Mathematical Statistics and Probability, Vol. 1, pp. 281-297.
+
+Celebi, M. E., Kingravi, H. A., & Vela, P. A. (2013). A comparative study of
+efficient initialization methods for the k-means clustering algorithm. Expert
+Systems with Applications, 40(1), 200-210. (Forgy's method proper assigns points
+to random clusters; random data points as centres is MacQueen's second method.)
 
 Forgy, E. W. (1965). Cluster analysis of multivariate data: efficiency versus
 interpretability of classifications. Biometrics, 21, 768-769.
@@ -255,7 +261,7 @@ CENTROID_FUNCTIONS: dict[str, Callable[[list[Point]], Point]] = {
 def _forgy_init(
     distinct_points: list[tuple[float, ...]], n_clusters: int, rng: random.Random
 ) -> list[Point]:
-    """Forgy initialisation: K distinct data rows drawn without replacement."""
+    """Random-data-point seeding (MacQueen's second method): K distinct rows, no replacement."""
     return [list(point) for point in rng.sample(distinct_points, n_clusters)]
 
 
@@ -581,7 +587,7 @@ class KMeansClusterer:
 
     # Overridden by K-Means++, which differs only in how the centroids are seeded.
     _seeder = staticmethod(forgy_seeder)
-    _init_method_label: str = "random (Forgy, distinct rows)"
+    _init_method_label: str = "random data points (MacQueen's second method, distinct rows)"
     _algorithm_names: dict[str, str] = ALGORITHM_NAMES
 
     def __init__(
@@ -678,7 +684,7 @@ class KMeansClusterer:
             if len(distinct) < self.n_clusters:
                 raise ValueError(
                     f"n_clusters={self.n_clusters} but X has only {len(distinct)} "
-                    "distinct rows; Forgy initialisation needs K distinct points."
+                    "distinct rows; random initialisation needs K distinct points."
                 )
         runs: list[_Run] = []
         for _ in range(n_runs):
@@ -832,7 +838,7 @@ def objective_curve(
         if len(distinct) < k:
             raise ValueError(
                 f"n_clusters={k} but X has only {len(distinct)} "
-                "distinct rows; Forgy initialisation needs K distinct points."
+                "distinct rows; random initialisation needs K distinct points."
             )
 
     distance = DISTANCES[metric]

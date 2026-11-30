@@ -1,7 +1,7 @@
 """K-Means++ (improved K-Means, assignment task 5) implemented from scratch in pure Python.
 
 K-Means++ addresses issue (ii) of the assignment, the definition of the initial
-centroids. Plain K-Means (Forgy seeding) can start with several centroids in
+centroids. Plain K-Means (random data points as seeds) can start with several centroids in
 the same natural group and converge to a poor local optimum. K-Means++
 spreads the seeds out (Arthur & Vassilvitskii, 2007):
 

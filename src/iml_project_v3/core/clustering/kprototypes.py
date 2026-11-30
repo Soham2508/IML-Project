@@ -16,6 +16,8 @@ E = sum_i d(X_i, Q_{label(i)}).
 * ``gamma`` weights the categorical part against the numeric part. Huang
   suggests the average standard deviation of the numeric attributes as a
   guide; ``gamma=None`` uses exactly that (``gamma_rule`` in the metadata).
+  In his simulations (Section 4.2) a suitable gamma lay between sigma/3 and
+  2*sigma/3, so the experiment grid also tries fixed values of gamma.
   Numeric attributes should be scaled before clustering (e.g. min-max to
   [0, 1]), otherwise one attribute dominates both terms.
 
