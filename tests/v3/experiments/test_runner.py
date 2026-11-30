@@ -15,6 +15,16 @@ from tests.v3.fixtures import ToyDatasetTestCase
 
 
 class RunnerTests(ToyDatasetTestCase):
+    def test_plots_when_only_some_algorithms_run(self) -> None:
+        for algorithms in (["kmeans"], ["dbscan", "birch"], ["fcm"]):
+            with self.subTest(algorithms=algorithms), tempfile.TemporaryDirectory() as out:
+                run_clustering_experiments(
+                    ["toy"], algorithms=algorithms, seeds=[0], output_dir=out,
+                    data_root=self.root, quick=True, scalability=False, log=None,
+                )
+                plots = list((Path(out) / "toy" / "clustering" / "plots").glob("*.png"))
+                self.assertTrue(plots)
+
     def test_load_best_configurations(self) -> None:
         with tempfile.TemporaryDirectory() as out:
             self.assertIsNone(load_best_configurations(out, "toy", self.root))

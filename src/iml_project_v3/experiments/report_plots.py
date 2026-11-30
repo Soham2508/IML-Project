@@ -62,7 +62,10 @@ def _grouped_curves(
     label: Callable[[Any], str],
     with_std: bool = False,
 ) -> tuple[list, dict[str, list], dict[str, list] | None] | None:
-    """One curve per group (sorted by ``x_column``); ``None`` if the groups have different lengths."""
+    """One curve per group (sorted by ``x_column``); ``None`` if there is nothing to plot
+    (the algorithm was not run) or the groups have different lengths."""
+    if frame.empty:
+        return None
     curves: dict[str, list] = {}
     stds: dict[str, list] = {}
     xs: list = []
