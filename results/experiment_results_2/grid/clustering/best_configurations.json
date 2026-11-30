@@ -1,0 +1,33 @@
+{
+  "kprototypes": {
+    "categorical_features": [],
+    "gamma": 0.1,
+    "n_clusters": 3
+  },
+  "kmeans": {
+    "metric": "sqeuclidean",
+    "n_clusters": 3
+  },
+  "kmeans++": {
+    "metric": "sqeuclidean",
+    "n_clusters": 3
+  },
+  "fcm": {
+    "init": "random_centers",
+    "m": 1.5,
+    "n_clusters": 3,
+    "stop_criterion": "centers",
+    "tol": 1e-05
+  },
+  "birch": {
+    "branching_factor": 10,
+    "n_clusters": 3,
+    "threshold": 0.3
+  },
+  "dbscan": {
+    "algorithm": "auto",
+    "eps": 2.7e-05,
+    "metric": "cosine",
+    "min_samples": 10
+  }
+}

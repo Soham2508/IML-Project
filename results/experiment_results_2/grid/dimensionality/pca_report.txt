@@ -1,0 +1,42 @@
+PCA on 2 features
+
+Step 3 - mean vector:
+                             x: 0.5000
+                             y: 0.5000
+
+Step 4 - covariance matrix (2 x 2):
+[[0.0611 0.    ]
+ [0.     0.0611]]
+
+Step 5 - eigenvalues (numpy.linalg.eigh order):
+[0.0611 0.0611]
+Step 5 - eigenvectors (columns, same order):
+[[0. 1.]
+ [1. 0.]]
+
+Step 6 - eigenvalues sorted by decreasing value:
+[0.0611 0.0611]
+Step 6 - explained variance ratio / cumulative:
+[0.5 0.5]
+[0.5 1. ]
+Step 6 - sorted eigenvectors (columns):
+[[1. 0.]
+ [0. 1.]]
+
+Chosen k = 2 (n_components=0.9); retained variance = 1.0000
+Projection matrix W (2 x 2):
+[[1. 0.]
+ [0. 1.]]
+Original data matrix (1888 x 2), first 5 rows:
+[[0.2083 0.5   ]
+ [0.2292 0.8125]
+ [0.4792 0.625 ]
+ [0.5417 0.625 ]
+ [0.1667 0.6667]]
+
+Step 7 - transformed data (1888 x 2), first 5 rows:
+[[-0.2917  0.    ]
+ [-0.2708  0.3125]
+ [-0.0208  0.125 ]
+ [ 0.0417  0.125 ]
+ [-0.3333  0.1667]]
