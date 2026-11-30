@@ -15,7 +15,7 @@ from iml_project_v3.core.clustering.kprototypes import (
     cost_curve,
     kprototypes_dissimilarity,
 )
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
 
 
 def _mixed_groups(n_per_group: int = 60, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:

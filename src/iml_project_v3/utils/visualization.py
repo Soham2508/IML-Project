@@ -21,47 +21,11 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
+from iml_project_v3.utils.contracts import NOISE_LABEL, is_noise_label
+from iml_project_v3.utils.validation import as_feature_matrix
+
 _NOISE_COLOR = "gray"
 _NOISE_MARKER = "x"
-
-
-def _validate_2d_numeric(
-    array: Any,
-    name: str,
-    *,
-    exact_cols: int | None = None,
-    min_cols: int = 1,
-) -> npt.NDArray[np.float64]:
-    """Return a validated finite 2-D float64 view/array without mutating input."""
-    if array is None:
-        raise TypeError(f"{name} must be a 2-D numeric array, got None.")
-    try:
-        raw = np.asarray(array)
-        if np.iscomplexobj(raw):
-            raise TypeError(f"{name} must contain real numeric values, got complex.")
-        arr = np.asarray(raw, dtype=np.float64)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(
-            f"{name} must be convertible to a float64 array: {exc}"
-        ) from exc
-
-    if arr.ndim != 2:
-        raise ValueError(
-            f"{name} must be two-dimensional, got {arr.ndim}-D with shape {arr.shape}."
-        )
-    if arr.shape[0] == 0:
-        raise ValueError(f"{name} cannot be empty.")
-    if exact_cols is not None and arr.shape[1] != exact_cols:
-        raise ValueError(
-            f"{name} must contain exactly {exact_cols} columns, got {arr.shape[1]}."
-        )
-    if arr.shape[1] < min_cols:
-        raise ValueError(
-            f"{name} must contain at least {min_cols} features, got {arr.shape[1]}."
-        )
-    if not np.isfinite(arr.sum()) and not np.all(np.isfinite(arr)):
-        raise ValueError(f"{name} must contain only finite numerical values.")
-    return arr
 
 
 def _validate_labels(labels: Any, n_samples: int) -> npt.NDArray[Any]:
@@ -82,15 +46,6 @@ def _validate_labels(labels: Any, n_samples: int) -> npt.NDArray[Any]:
     return arr
 
 
-def _is_noise_label(label: Any) -> bool:
-    """Return True iff ``label`` is the integer DBSCAN noise label ``-1``."""
-    return (
-        not isinstance(label, (bool, np.bool_))
-        and isinstance(label, (int, np.integer))
-        and int(label) == -1
-    )
-
-
 def _unique_labels_ordered(labels: npt.NDArray[Any]) -> list[Any]:
     """Return deterministic unique labels (sorted if comparable, else first-seen)."""
     try:
@@ -104,7 +59,7 @@ def _unique_labels_ordered(labels: npt.NDArray[Any]) -> list[Any]:
 
 def _cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
     """Map every non-noise label consistently to a colour in ``tab20``."""
-    regular = [lbl for lbl in unique_labels if not _is_noise_label(lbl)]
+    regular = [lbl for lbl in unique_labels if not is_noise_label(lbl)]
     cmap = matplotlib.colormaps["tab20"]
     return {lbl: cmap(index % 20) for index, lbl in enumerate(regular)}
 
@@ -119,7 +74,7 @@ def _scatter_labeled(
     """Plot a 2-D embedding grouped by label, highlighting DBSCAN noise ``-1``."""
     for label in unique_labels:
         mask = labels == label
-        if _is_noise_label(label):
+        if is_noise_label(label):
             ax.scatter(
                 embedding[mask, 0],
                 embedding[mask, 1],
@@ -127,7 +82,7 @@ def _scatter_labeled(
                 marker=_NOISE_MARKER,
                 s=25,
                 alpha=0.75,
-                label="Noise (-1)",
+                label=f"Noise ({NOISE_LABEL})",
             )
         else:
             caption = (
@@ -178,7 +133,7 @@ class ClusteringVisualizer:
         title: str = "Original data",
     ) -> Path:
         """Save a 2-D scatter plot of two selected original dataset features."""
-        X_arr = _validate_2d_numeric(X, "X", min_cols=2)
+        X_arr = as_feature_matrix(X, "X", min_cols=2)
 
         if (
             not isinstance(feature_names, (list, tuple))
@@ -234,7 +189,7 @@ class ClusteringVisualizer:
         y_label: str = "Component 2",
     ) -> Path:
         """Save a 2-D scatter plot of clustering (or ground-truth) labels."""
-        X_arr = _validate_2d_numeric(X_2d, "X_2d", exact_cols=2)
+        X_arr = as_feature_matrix(X_2d, "X_2d", exact_cols=2)
         labels_arr = _validate_labels(labels, X_arr.shape[0])
         out_path = _validate_save_path(save_path)
 
@@ -445,10 +400,10 @@ class ClusteringVisualizer:
         reduced_title: str = "Reduced representation",
     ) -> Path:
         """Compare two 2-D embeddings side by side using a shared colour/legend map."""
-        orig_arr = _validate_2d_numeric(
+        orig_arr = as_feature_matrix(
             original_embedding, "original_embedding", exact_cols=2
         )
-        red_arr = _validate_2d_numeric(
+        red_arr = as_feature_matrix(
             reduced_embedding, "reduced_embedding", exact_cols=2
         )
         if orig_arr.shape[0] != red_arr.shape[0]:
@@ -518,7 +473,7 @@ class ClusteringVisualizer:
             fig.colorbar(image, ax=ax, label="Samples")
             ax.set_xticks(range(counts.shape[1]), [str(c) for c in cluster_labels])
             ax.set_yticks(range(counts.shape[0]), [str(c) for c in class_labels])
-            ax.set_xlabel("Cluster (-1 = noise)")
+            ax.set_xlabel(f"Cluster ({NOISE_LABEL} = noise)")
             ax.set_ylabel("True class")
             ax.set_title(title)
             threshold = counts.max() / 2 if counts.max() > 0 else 0

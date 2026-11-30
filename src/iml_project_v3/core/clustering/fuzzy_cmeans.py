@@ -100,9 +100,6 @@ model. IEEE Transactions on Fuzzy Systems, 3(3), 370-379.
 
 from __future__ import annotations
 
-import copy
-import math
-import secrets
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -110,60 +107,23 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.core.clustering.kmeans import _check_int, _validate_feature_matrix
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
+from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.utils.statistics import summarize_per_seed
+from iml_project_v3.utils.validation import (
+    as_feature_matrix,
+    check_choice,
+    check_float,
+    check_initial_centers,
+    check_int,
+    check_int_sequence,
+    check_random_state,
+    distinct_row_indices,
+    resolve_seed,
+)
 
 VALID_INITS: tuple[str, ...] = ("random_memberships", "random_centers")
 VALID_STOP_CRITERIA: tuple[str, ...] = ("centers", "memberships", "objective")
-
-
-# ---------------------------------------------------------------------------
-# Parameter validation
-# ---------------------------------------------------------------------------
-
-
-def _check_float(name: str, value: Any, *, greater_than: float) -> float:
-    """Return ``value`` as a float; reject bools, non-numbers, NaN/inf and values <= bound."""
-    if isinstance(value, bool) or not isinstance(
-        value, (int, float, np.integer, np.floating)
-    ):
-        raise TypeError(f"{name} must be a number, got {type(value).__name__}.")
-    if not math.isfinite(value) or value <= greater_than:
-        raise ValueError(f"{name} must be finite and > {greater_than}, got {value}.")
-    return float(value)
-
-
-def _validate_init(init: Any, n_clusters: int) -> str | npt.NDArray[np.float64]:
-    """Return a valid init name or a float64 copy of explicit ``(C, n_features)`` centres."""
-    if isinstance(init, str):
-        if init not in VALID_INITS:
-            raise ValueError(
-                f"init must be one of {VALID_INITS} or an array of shape "
-                f"(n_clusters, n_features), got {init!r}."
-            )
-        return init
-    if init is None:
-        raise TypeError(f"init must be one of {VALID_INITS} or an array, got None.")
-    try:
-        raw = np.asarray(init)
-        if np.iscomplexobj(raw):
-            raise TypeError(
-                "init must contain real numeric values, got complex values."
-            )
-        centers = np.array(raw, dtype=np.float64, copy=True, order="C")
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"init must be convertible to a float64 array: {exc}") from exc
-    if centers.ndim != 2 or centers.shape[1] == 0:
-        raise ValueError(
-            f"init must have shape (n_clusters, n_features), got {centers.shape}."
-        )
-    if centers.shape[0] != n_clusters:
-        raise ValueError(
-            f"init has {centers.shape[0]} centres but n_clusters={n_clusters}."
-        )
-    if not np.all(np.isfinite(centers)):
-        raise ValueError("init contains NaN or infinite values.")
-    return centers
 
 
 # ---------------------------------------------------------------------------
@@ -343,19 +303,15 @@ def validity_indices(
     )
 
 
-def _distinct_row_indices(X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-    """Indices of the first occurrence of each distinct row, in data order."""
-    _, first = np.unique(X, axis=0, return_index=True)
-    return np.sort(first).astype(np.int64)
-
-
 # ---------------------------------------------------------------------------
 # Public class
 # ---------------------------------------------------------------------------
 
 
-class FuzzyCMeansClusterer:
+class FuzzyCMeansClusterer(BaseClusterer):
     """Original Fuzzy C-Means (Bezdek, 1981), producing a fuzzy ``ClusterResult``."""
+
+    _fitted_attributes = ("labels_", "memberships_", "cluster_centers_", "objective_", "n_iter_")
 
     def __init__(
         self,
@@ -367,34 +323,14 @@ class FuzzyCMeansClusterer:
         stop_criterion: str = "centers",
         random_state: int | None = None,
     ) -> None:
-        self.n_clusters = _check_int("n_clusters", n_clusters, 1)
-        self.m = _check_float("m", m, greater_than=1.0)
-        self.init = _validate_init(init, self.n_clusters)
-        self.max_iter = _check_int("max_iter", max_iter, 1)
-        self.tol = _check_float("tol", tol, greater_than=0.0)
-
-        if not isinstance(stop_criterion, str):
-            raise TypeError(
-                f"stop_criterion must be a string, got {type(stop_criterion).__name__}."
-            )
-        if stop_criterion not in VALID_STOP_CRITERIA:
-            raise ValueError(
-                f"stop_criterion must be one of {VALID_STOP_CRITERIA}, "
-                f"got {stop_criterion!r}."
-            )
-        self.stop_criterion = stop_criterion
-
-        self.random_state = (
-            None if random_state is None else _check_int("random_state", random_state, 0)
-        )
-
-        # "Not fitted yet" markers: fit() fills them, get_result() checks _result.
-        self._result: ClusterResult | None = None
-        self.labels_: npt.NDArray[np.int64] | None = None
-        self.memberships_: npt.NDArray[np.float64] | None = None
-        self.cluster_centers_: npt.NDArray[np.float64] | None = None
-        self.objective_: float | None = None
-        self.n_iter_: int | None = None
+        self.n_clusters = check_int("n_clusters", n_clusters, min_value=1)
+        self.m = check_float("m", m, greater_than=1.0)
+        self.init = check_initial_centers(init, self.n_clusters, VALID_INITS)
+        self.max_iter = check_int("max_iter", max_iter, min_value=1)
+        self.tol = check_float("tol", tol, greater_than=0.0)
+        self.stop_criterion = check_choice("stop_criterion", stop_criterion, VALID_STOP_CRITERIA)
+        self.random_state = check_random_state(random_state)
+        self._reset_fit_state()
 
     def get_params(self) -> dict[str, Any]:
         """Return the constructor parameters as a plain dict (explicit init as a list)."""
@@ -419,7 +355,7 @@ class FuzzyCMeansClusterer:
             return self.init.copy(), None, "explicit centres"
         if self.init == "random_centers":
             distinct = (
-                _distinct_row_indices(X)
+                distinct_row_indices(X)
                 if distinct_indices is None
                 else distinct_indices
             )
@@ -454,7 +390,7 @@ class FuzzyCMeansClusterer:
             )
 
         # The seed actually used is recorded, so a random_state=None run can be repeated.
-        seed = secrets.randbits(32) if self.random_state is None else self.random_state
+        seed = resolve_seed(self.random_state)
         rng = np.random.default_rng(seed)
         warnings_list: list[str] = []
         m = self.m
@@ -521,10 +457,10 @@ class FuzzyCMeansClusterer:
             )
 
         labels = np.argmax(memberships, axis=1).astype(np.int64, copy=False)
-        cluster_ids, cluster_counts = np.unique(labels, return_counts=True)
-        if cluster_ids.size < self.n_clusters:
+        summary = summarize_labels(labels)
+        if summary.n_clusters < self.n_clusters:
             warnings_list.append(
-                f"Only {cluster_ids.size} of {self.n_clusters} clusters are the "
+                f"Only {summary.n_clusters} of {self.n_clusters} clusters are the "
                 "largest membership of at least one point (hard labels)."
             )
         final_j = objective_history[-1]
@@ -535,9 +471,7 @@ class FuzzyCMeansClusterer:
             "backend": "own NumPy implementation (no clustering library)",
             "n_samples": int(n_samples),
             "n_features": int(n_features),
-            "cluster_sizes": {
-                int(c): int(n) for c, n in zip(cluster_ids, cluster_counts)
-            },
+            "cluster_sizes": summary.cluster_sizes,
             "warnings": warnings_list,
             "random_state_used": int(seed),
             "init_method": init_description,
@@ -564,7 +498,7 @@ class FuzzyCMeansClusterer:
             algorithm="FuzzyCMeans",
             labels=labels.copy(),
             memberships=memberships.copy(),
-            n_clusters=int(cluster_ids.size),
+            n_clusters=summary.n_clusters,
             n_noise=0,
             execution_time=float(elapsed),
             metadata=metadata,
@@ -577,51 +511,12 @@ class FuzzyCMeansClusterer:
         Only the algorithm (initialisation and iterations) is timed; input
         validation and the packaging of the result are excluded.
         """
-        self._result = None
-        self.labels_ = None
-        self.memberships_ = None
-        self.cluster_centers_ = None
-        self.objective_ = None
-        self.n_iter_ = None
-        X_valid = _validate_feature_matrix(X)
-        return self._fit_validated(X_valid)
-
-    def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-        """Fit on ``X`` and return the hard labels (argmax membership), int64."""
-        self.fit(X)
-        if self.labels_ is None:
-            raise RuntimeError("FCM fit finished without producing labels.")
-        return self.labels_.copy()
-
-    def get_result(self) -> ClusterResult:
-        """Return the ``ClusterResult`` of the last fit (a copy, safe to modify).
-
-        Raises ``RuntimeError`` if called before ``fit``/``fit_predict``.
-        """
-        if self._result is None:
-            raise RuntimeError(
-                "FuzzyCMeansClusterer is not fitted; call fit() or fit_predict() first."
-            )
-        return copy.deepcopy(self._result)
-
-    def __repr__(self) -> str:
-        params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())
-        return f"FuzzyCMeansClusterer({params})"
-
+        self._reset_fit_state()
+        return self._fit_validated(as_feature_matrix(X))
 
 # ---------------------------------------------------------------------------
 # Label-free helper for choosing C (and m)
 # ---------------------------------------------------------------------------
-
-
-def _mean_std(values: list[float]) -> tuple[float, float]:
-    """Mean and population std (ddof=0) ignoring NaN; NaN if all values are NaN."""
-    finite = [v for v in values if not math.isnan(v)]
-    if not finite:
-        return float("nan"), float("nan")
-    mean = math.fsum(finite) / len(finite)
-    std = math.sqrt(math.fsum((v - mean) ** 2 for v in finite) / len(finite))
-    return mean, std
 
 
 def fuzzy_validity_curve(
@@ -643,23 +538,16 @@ def fuzzy_validity_curve(
     ``init`` and ``stop_criterion``. Call it with several ``m`` values to study
     the fuzzifier.
     """
-    if isinstance(c_values, (str, bytes)) or not isinstance(c_values, Sequence):
-        raise TypeError("c_values must be a sequence of ints.")
-    if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence):
-        raise TypeError("seeds must be a sequence of ints.")
-    if len(c_values) == 0 or len(seeds) == 0:
-        raise ValueError("c_values and seeds must be non-empty.")
-
-    X_valid = _validate_feature_matrix(X)
-    distinct_indices = (
-        _distinct_row_indices(X_valid) if init == "random_centers" else None
-    )
+    c_list = check_int_sequence("c_values", c_values, min_value=1)
+    seed_list = check_int_sequence("seeds", seeds, min_value=0)
+    X_valid = as_feature_matrix(X)
+    distinct_indices = distinct_row_indices(X_valid) if init == "random_centers" else None
 
     names = ("objective", "partition_coefficient", "partition_entropy", "xie_beni")
     per_seed: dict[str, list[list[float]]] = {name: [] for name in names}
-    for c in c_values:
+    for c in c_list:
         rows: dict[str, list[float]] = {name: [] for name in names}
-        for seed in seeds:
+        for seed in seed_list:
             model = FuzzyCMeansClusterer(
                 n_clusters=c,
                 m=m,
@@ -677,15 +565,12 @@ def fuzzy_validity_curve(
             per_seed[name].append(rows[name])
 
     curve: dict[str, Any] = {
-        "c_values": [int(c) for c in c_values],
-        "seeds": [int(s) for s in seeds],
+        "c_values": c_list,
+        "seeds": seed_list,
         "m": float(m),
         "init": init,
         "stop_criterion": stop_criterion,
     }
     for name in names:
-        stats = [_mean_std(row) for row in per_seed[name]]
-        curve[f"{name}_mean"] = [s[0] for s in stats]
-        curve[f"{name}_std"] = [s[1] for s in stats]
-        curve[f"{name}_per_seed"] = per_seed[name]
+        curve.update(summarize_per_seed(name, per_seed[name]))
     return curve

@@ -1,1 +1,1 @@
-"""Clustering for Work 3: DBSCAN and BIRCH wrappers (scikit-learn), and K-Means, K-Means++, K-Prototypes and Fuzzy C-Means (own code)."""
+"""Clustering algorithms behind one interface (``base.BaseClusterer``) and their catalogue (``registry``)."""

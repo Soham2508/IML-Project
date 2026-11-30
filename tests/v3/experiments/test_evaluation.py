@@ -11,13 +11,13 @@ import numpy as np
 from sklearn.datasets import make_blobs
 from sklearn.metrics import adjusted_rand_score, davies_bouldin_score
 
-from iml_project_v3.core.contracts import EvaluationResult
 from iml_project_v3.experiments.evaluation import (
     COUNT_KEYS,
     EXTERNAL_KEYS,
     INTERNAL_KEYS,
     ClusteringEvaluator,
 )
+from iml_project_v3.utils.contracts import EvaluationResult
 
 ALL_KEYS = set(EXTERNAL_KEYS + INTERNAL_KEYS + COUNT_KEYS)
 

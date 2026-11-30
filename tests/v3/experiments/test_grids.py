@@ -1,26 +1,14 @@
 from __future__ import annotations
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from iml_project_v3.core.clustering.dbscan import compatible_algorithms
-from iml_project_v3.experiments.grids import ALGORITHMS, default_grid
-from iml_project_v3.experiments.runner import build_clusterer
-from iml_project_v3.utils.preprocessing import prepare_dataset
-from tests.v3.fixtures import write_toy_dataset
+from iml_project_v3.core.clustering.registry import ALGORITHMS, build_clusterer
+from iml_project_v3.experiments.grids import default_grid
+from tests.v3.fixtures import ToyDatasetTestCase
 
 
-class GridTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory()
-        root = write_toy_dataset(Path(cls._tmp.name))
-        cls.dataset = prepare_dataset("toy", str(root))
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tmp.cleanup()
+class GridTests(ToyDatasetTestCase):
 
     def test_every_config_builds_a_clusterer(self) -> None:
         for algorithm in ALGORITHMS:

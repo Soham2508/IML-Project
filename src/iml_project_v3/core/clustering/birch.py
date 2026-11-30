@@ -59,7 +59,6 @@ Journal of Machine Learning Research, 12, 2825-2830.
 
 from __future__ import annotations
 
-import copy as copy_module
 import time
 import warnings
 from typing import Any
@@ -69,16 +68,20 @@ import numpy.typing as npt
 import sklearn
 from sklearn.cluster import Birch
 
-from iml_project_v3.core.clustering.dbscan import (
-    _validate_feature_matrix,
-    _validate_int,
-    _validate_positive_float,
+from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
+from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.utils.validation import (
+    as_feature_matrix,
+    check_bool,
+    check_float,
+    check_int,
 )
-from iml_project_v3.core.contracts import ClusterResult
 
 
-class BIRCHClusterer:
+class BIRCHClusterer(BaseClusterer):
     """Wrapper of ``sklearn.cluster.Birch`` that produces a ``ClusterResult``."""
+
+    _fitted_attributes = ("labels_", "subcluster_centers_")
 
     def __init__(
         self,
@@ -88,32 +91,14 @@ class BIRCHClusterer:
         compute_labels: bool = True,
         copy: bool = True,
     ) -> None:
-        threshold_val = _validate_positive_float(threshold, "threshold")
-        branching_factor_val = _validate_int(
-            branching_factor, "branching_factor", min_value=2
+        self.threshold = check_float("threshold", threshold, greater_than=0)
+        self.branching_factor = check_int("branching_factor", branching_factor, min_value=2)
+        self.n_clusters = (
+            None if n_clusters is None else check_int("n_clusters", n_clusters, min_value=1)
         )
-        n_clusters_val: int | None = None
-        if n_clusters is not None:
-            n_clusters_val = _validate_int(n_clusters, "n_clusters", min_value=1)
-
-        if not isinstance(compute_labels, (bool, np.bool_)):
-            raise TypeError(
-                f"compute_labels must be a bool, got {type(compute_labels).__name__}."
-            )
-        if not isinstance(copy, (bool, np.bool_)):
-            raise TypeError(f"copy must be a bool, got {type(copy).__name__}.")
-
-        # Store as plain Python types
-        self.threshold = threshold_val
-        self.branching_factor = branching_factor_val
-        self.n_clusters = n_clusters_val
-        self.compute_labels = bool(compute_labels)
-        self.copy = bool(copy)
-
-        # "Not fitted yet" marker: fit() fills it, get_result() checks it
-        self._result: ClusterResult | None = None
-        self.labels_: npt.NDArray[np.int64] | None = None
-        self.subcluster_centers_: npt.NDArray[np.float64] | None = None
+        self.compute_labels = check_bool("compute_labels", compute_labels)
+        self.copy = check_bool("copy", copy)
+        self._reset_fit_state()
 
     def get_params(self) -> dict[str, Any]:
         """Return the constructor parameters as a plain dict."""
@@ -132,10 +117,8 @@ class BIRCHClusterer:
         False) is timed; validation is excluded. Warnings raised by
         scikit-learn are recorded in ``metadata["warnings"]``.
         """
-        self._result = None
-        self.labels_ = None
-        self.subcluster_centers_ = None
-        X_valid = _validate_feature_matrix(X)
+        self._reset_fit_state()
+        X_valid = as_feature_matrix(X)
         n_samples, n_features = X_valid.shape
 
         if self.n_clusters is not None and self.n_clusters > n_samples:
@@ -143,40 +126,27 @@ class BIRCHClusterer:
                 f"n_clusters={self.n_clusters} is greater than n_samples={n_samples}."
             )
 
-        if self.n_clusters == 1:
-            # Avoid sklearn AgglomerativeClustering crashing when the CF-tree has
-            # 1 subcluster, and skip the redundant global merge / predict pass.
-            model = Birch(
-                threshold=self.threshold,
-                branching_factor=self.branching_factor,
-                n_clusters=None,
-                compute_labels=False,
-            )
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
-                start = time.perf_counter()
-                model.fit(X_valid)
-                elapsed = time.perf_counter() - start
-            raw_labels = np.zeros(n_samples, dtype=np.int64)
-            labels_source = "fit" if self.compute_labels else "predict"
-        else:
-            model = Birch(
-                threshold=self.threshold,
-                branching_factor=self.branching_factor,
-                n_clusters=self.n_clusters,
-                compute_labels=self.compute_labels,
-            )
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
-                start = time.perf_counter()
-                model.fit(X_valid)
-                if self.compute_labels:
-                    raw_labels = model.labels_
-                    labels_source = "fit"
-                else:
-                    raw_labels = model.predict(X_valid)
-                    labels_source = "predict"
-                elapsed = time.perf_counter() - start
+        # With n_clusters=1 every point is in cluster 0: skip sklearn's global step,
+        # which crashes when the CF-tree has a single subcluster.
+        single_cluster = self.n_clusters == 1
+        model = Birch(
+            threshold=self.threshold,
+            branching_factor=self.branching_factor,
+            n_clusters=None if single_cluster else self.n_clusters,
+            compute_labels=self.compute_labels and not single_cluster,
+        )
+        labels_source = "fit" if self.compute_labels else "predict"
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            start = time.perf_counter()
+            model.fit(X_valid)
+            if single_cluster:
+                raw_labels = np.zeros(n_samples, dtype=np.int64)
+            elif self.compute_labels:
+                raw_labels = model.labels_
+            else:
+                raw_labels = model.predict(X_valid)
+            elapsed = time.perf_counter() - start
 
         labels = np.asarray(raw_labels, dtype=np.int64)
         if labels.shape != (n_samples,):
@@ -184,13 +154,10 @@ class BIRCHClusterer:
                 f"BIRCH returned labels of shape {labels.shape}; expected ({n_samples},)."
             )
 
-        cluster_ids, cluster_counts = np.unique(labels, return_counts=True)
-        if cluster_ids[0] < 0:
-            raise RuntimeError(
-                "BIRCH returned negative labels; BIRCH has no noise label."
-            )
+        if labels.min() < 0:
+            raise RuntimeError("BIRCH returned negative labels; BIRCH has no noise label.")
+        summary = summarize_labels(labels)
         subcluster_centers = np.asarray(model.subcluster_centers_, dtype=np.float64)
-        warning_messages = [str(w.message) for w in caught]
 
         metadata: dict[str, Any] = {
             "parameters": self.get_params(),
@@ -198,15 +165,13 @@ class BIRCHClusterer:
             "requested_n_clusters": self.n_clusters,
             "n_subclusters": int(subcluster_centers.shape[0]),
             "fewer_clusters_than_requested": (
-                self.n_clusters is not None and int(cluster_ids.size) < self.n_clusters
+                self.n_clusters is not None and summary.n_clusters < self.n_clusters
             ),
             "labels_source": labels_source,
             "n_samples": int(n_samples),
             "n_features": int(n_features),
-            "cluster_sizes": {
-                int(c): int(n) for c, n in zip(cluster_ids, cluster_counts)
-            },
-            "warnings": warning_messages,
+            "cluster_sizes": summary.cluster_sizes,
+            "warnings": [str(w.message) for w in caught],
         }
 
         self.labels_ = labels
@@ -215,31 +180,10 @@ class BIRCHClusterer:
             algorithm="BIRCH",
             labels=labels.copy(),
             memberships=None,
-            n_clusters=int(cluster_ids.size),
+            n_clusters=summary.n_clusters,
             n_noise=0,
             execution_time=float(elapsed),
             metadata=metadata,
         )
         return self
 
-    def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-        """Fit on ``X`` and return int64 labels of shape ``(n_samples,)``."""
-        self.fit(X)
-        if self.labels_ is None:
-            raise RuntimeError("BIRCH fit finished without producing labels.")
-        return self.labels_.copy()
-
-    def get_result(self) -> ClusterResult:
-        """Return the ``ClusterResult`` of the last fit (a copy, safe to modify).
-
-        Raises ``RuntimeError`` if called before ``fit``/``fit_predict``.
-        """
-        if self._result is None:
-            raise RuntimeError(
-                "BIRCHClusterer is not fitted; call fit() or fit_predict() first."
-            )
-        return copy_module.deepcopy(self._result)
-
-    def __repr__(self) -> str:
-        params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())
-        return f"BIRCHClusterer({params})"

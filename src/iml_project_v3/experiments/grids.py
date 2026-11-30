@@ -20,10 +20,9 @@ from iml_project_v3.core.clustering.dbscan import (
     compatible_algorithms,
     k_distance_curve,
 )
+from iml_project_v3.core.clustering.registry import ALGORITHMS
 from iml_project_v3.utils.preprocessing import PreparedDataset
 
-ALGORITHMS: tuple[str, ...] = ("dbscan", "birch", "kmeans", "kmeans++", "kprototypes", "fcm")
-SEEDED_ALGORITHMS: frozenset[str] = frozenset({"kmeans", "kmeans++", "kprototypes", "fcm"})
 K_RANGE: tuple[int, ...] = tuple(range(2, 11))
 
 DBSCAN_METRICS: tuple[str, ...] = ("euclidean", "manhattan", "cosine")

@@ -112,6 +112,48 @@ def _sorted_levels(values: pd.Series) -> list[Any]:
         return sorted(levels, key=str)
 
 
+@dataclass
+class _EncodedAttribute:
+    """One attribute in both views: columns of ``X`` and one column of ``X_mixed``."""
+
+    block: npt.NDArray[np.float64]
+    feature_names: list[str]
+    mixed_column: npt.NDArray[np.float64]
+    role: str
+
+
+def _encode_numeric(name: str, column: pd.Series) -> _EncodedAttribute:
+    """Median imputation, then min-max scaling to [0, 1] (a constant column becomes 0)."""
+    values = pd.to_numeric(column, errors="raise").astype(np.float64)
+    values = values.fillna(values.median()).to_numpy()
+    low, span = values.min(), np.ptp(values)
+    scaled = (values - low) / span if span > 0 else np.zeros(len(values))
+    return _EncodedAttribute(scaled[:, None], [name], scaled, "numeric")
+
+
+def _encode_categorical(name: str, column: pd.Series, keep_order: bool) -> _EncodedAttribute:
+    """Mode imputation; binary → one 0/1 column, ordinal (``keep_order``) → scaled rank, else one-hot."""
+    if column.isna().any():
+        column = column.fillna(column.mode(dropna=True).iloc[0])
+    levels = _sorted_levels(column)
+    codes = column.map({level: i for i, level in enumerate(levels)}).to_numpy(np.float64)
+    if len(levels) <= 2:
+        return _EncodedAttribute(codes[:, None], [name], codes, "binary")
+    if keep_order:
+        return _EncodedAttribute((codes / (len(levels) - 1))[:, None], [name], codes, "ordinal")
+    one_hot = np.eye(len(levels))[codes.astype(int)]
+    return _EncodedAttribute(one_hot, [f"{name}={level}" for level in levels], codes, "one-hot")
+
+
+def _encode_class(frame: pd.DataFrame) -> tuple[npt.NDArray[np.int64], list[str]]:
+    class_column = frame[frame.columns[-1]]
+    if class_column.isna().any():
+        raise ValueError("The class attribute has missing values.")
+    levels = _sorted_levels(class_column)
+    y = class_column.map({level: i for i, level in enumerate(levels)}).to_numpy(dtype=np.int64)
+    return y, [str(level) for level in levels]
+
+
 def encode_frame(
     frame: pd.DataFrame,
     attribute_types: list[str],
@@ -123,79 +165,36 @@ def encode_frame(
         raise ValueError(f"encoding must be one of {VALID_ENCODINGS}, got {encoding!r}.")
     if frame.shape[1] < 2:
         raise ValueError("The table needs at least one attribute and the class column.")
-    unknown = set(spec.categorical) | set(spec.ordinal)
-    unknown -= set(frame.columns[:-1])
+    attributes = list(frame.columns[:-1])
+    unknown = (set(spec.categorical) | set(spec.ordinal)) - set(attributes)
     if unknown:
         raise ValueError(f"DatasetSpec names unknown attributes: {sorted(unknown)}")
+    y, class_names = _encode_class(frame)
 
-    class_name = frame.columns[-1]
-    if frame[class_name].isna().any():
-        raise ValueError("The class attribute has missing values.")
-    class_levels = _sorted_levels(frame[class_name])
-    class_index = {level: i for i, level in enumerate(class_levels)}
-    y = frame[class_name].map(class_index).to_numpy(dtype=np.int64)
-
-    attributes = list(frame.columns[:-1])
-    types = attribute_types[: len(attributes)]
-    n = len(frame)
-    numeric_blocks: list[npt.NDArray[np.float64]] = []
-    feature_names: list[str] = []
-    mixed_columns: list[npt.NDArray[np.float64]] = []
+    encoded: list[_EncodedAttribute] = []
     categorical_indices: list[int] = []
-    roles: dict[str, str] = {}
-    n_missing = 0
-
-    for position, (name, kind) in enumerate(zip(attributes, types)):
-        column = frame[name]
-        missing = int(column.isna().sum())
-        n_missing += missing
-        is_categorical = kind == "nominal" or name in spec.categorical or name in spec.ordinal
-
-        if not is_categorical:
-            values = pd.to_numeric(column, errors="raise").astype(np.float64)
-            values = values.fillna(values.median()).to_numpy()
-            low, span = values.min(), np.ptp(values)
-            scaled = (values - low) / span if span > 0 else np.zeros(n)
-            numeric_blocks.append(scaled[:, None])
-            feature_names.append(name)
-            mixed_columns.append(scaled)
-            roles[name] = "numeric"
-            continue
-
-        if missing:
-            column = column.fillna(column.mode(dropna=True).iloc[0])
-        levels = _sorted_levels(column)
-        codes = column.map({level: i for i, level in enumerate(levels)}).to_numpy(np.float64)
-        mixed_columns.append(codes)
-        categorical_indices.append(position)
-
-        if len(levels) <= 2:
-            numeric_blocks.append(codes[:, None])
-            feature_names.append(name)
-            roles[name] = "binary"
-        elif encoding == "ordinal" and name in spec.ordinal:
-            numeric_blocks.append((codes / (len(levels) - 1))[:, None])
-            feature_names.append(name)
-            roles[name] = "ordinal"
+    for position, (name, kind) in enumerate(zip(attributes, attribute_types)):
+        if kind == "nominal" or name in spec.categorical or name in spec.ordinal:
+            keep_order = encoding == "ordinal" and name in spec.ordinal
+            encoded.append(_encode_categorical(name, frame[name], keep_order))
+            categorical_indices.append(position)
         else:
-            numeric_blocks.append(np.eye(len(levels))[codes.astype(int)])
-            feature_names.extend(f"{name}={level}" for level in levels)
-            roles[name] = "one-hot"
+            encoded.append(_encode_numeric(name, frame[name]))
 
     return PreparedDataset(
         name=spec.name,
-        X=np.hstack(numeric_blocks).astype(np.float64),
-        feature_names=feature_names,
+        X=np.hstack([a.block for a in encoded]).astype(np.float64),
+        feature_names=[f for a in encoded for f in a.feature_names],
         y=y,
-        class_names=[str(level) for level in class_levels],
-        X_mixed=np.column_stack(mixed_columns).astype(np.float64),
+        class_names=class_names,
+        X_mixed=np.column_stack([a.mixed_column for a in encoded]).astype(np.float64),
         attribute_names=attributes,
         categorical_indices=categorical_indices,
         encoding=encoding,
         info={
-            "class_attribute": class_name,
-            "attribute_roles": roles,
-            "n_missing": n_missing,
+            "class_attribute": frame.columns[-1],
+            "attribute_roles": {name: a.role for name, a in zip(attributes, encoded)},
+            "n_missing": int(frame[attributes].isna().sum().sum()),
             "description": spec.description,
         },
     )

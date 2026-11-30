@@ -1,1 +1,1 @@
-"""Clustering algorithms, PCA, Isomap and the shared result contracts."""
+"""Algorithms: clustering (own and scikit-learn wrappers), PCA and Isomap."""

@@ -82,7 +82,9 @@ import sklearn
 from sklearn.cluster import DBSCAN
 from sklearn.neighbors import NearestNeighbors
 
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
+from iml_project_v3.utils.contracts import NOISE_LABEL, ClusterResult
+from iml_project_v3.utils.validation import as_feature_matrix, check_float, check_int
 
 VALID_ALGORITHMS: tuple[str, ...] = ("auto", "ball_tree", "kd_tree", "brute")
 TREE_ALGORITHMS: tuple[str, ...] = ("ball_tree", "kd_tree")
@@ -133,72 +135,6 @@ REQUIRED_METRIC_PARAMS: dict[str, tuple[str, ...]] = {
     "mahalanobis": ("V", "VI"),
     "seuclidean": ("V",),
 }
-
-NOISE_LABEL: int = -1
-
-
-def _validate_positive_float(value: Any, name: str) -> float:
-    """Return ``value`` as a Python float; raise unless finite and > 0."""
-    if isinstance(value, bool) or not isinstance(
-        value, (int, float, np.integer, np.floating)
-    ):
-        raise TypeError(f"{name} must be a number, got {type(value).__name__}.")
-    if not np.isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be finite and > 0, got {value}.")
-    return float(value)
-
-
-def _validate_int(
-    value: Any,
-    name: str,
-    *,
-    min_value: int | None = None,
-    max_value: int | None = None,
-) -> int:
-    """Return ``value`` as a Python int (rejecting bool); check optional bounds."""
-    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
-        raise TypeError(f"{name} must be an int, got {type(value).__name__}.")
-    result = int(value)
-    if min_value is not None and max_value is not None:
-        if not min_value <= result <= max_value:
-            raise ValueError(
-                f"{name} must be between {min_value} and {max_value}, got {result}."
-            )
-    elif min_value is not None and result < min_value:
-        raise ValueError(f"{name} must be >= {min_value}, got {result}.")
-    elif max_value is not None and result > max_value:
-        raise ValueError(f"{name} must be <= {max_value}, got {result}.")
-    return result
-
-
-def _validate_feature_matrix(X: Any) -> npt.NDArray[np.float64]:
-    """Return a validated C-contiguous float64 copy of ``X``; caller is never mutated.
-
-    Raises ``TypeError`` if ``X`` is not real numeric and ``ValueError`` if it
-    is not a non-empty 2-D array of finite values.
-    """
-    if X is None:
-        raise TypeError("X must be a 2-D numeric array, got None.")
-    try:
-        raw = np.asarray(X)
-        if np.iscomplexobj(raw):
-            raise TypeError("X must contain real numeric values, got complex values.")
-        X_valid = np.array(raw, dtype=np.float64, copy=True, order="C")
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"X must be convertible to a float64 array: {exc}") from exc
-    if X_valid.ndim != 2:
-        raise ValueError(
-            f"X must be 2-D (n_samples, n_features), got {X_valid.ndim}-D "
-            f"with shape {X_valid.shape}."
-        )
-    if X_valid.shape[0] == 0 or X_valid.shape[1] == 0:
-        raise ValueError(f"X must be non-empty, got shape {X_valid.shape}.")
-    if not np.isfinite(X_valid.sum()) and not np.all(np.isfinite(X_valid)):
-        raise ValueError(
-            "X contains NaN or infinite values; impute or drop them first."
-        )
-    return X_valid
-
 
 def _validate_metric(metric: Any) -> str:
     """Raise unless ``metric`` is a supported metric name; return it."""
@@ -274,10 +210,10 @@ def k_distance_curve(
     scikit-learn's DBSCAN. ``metric_params`` follows the same rules as in
     ``DBSCANClusterer``.
     """
-    X_valid = _validate_feature_matrix(X)
+    X_valid = as_feature_matrix(X)
     _validate_metric(metric)
     params = _validate_metric_params(metric, metric_params)
-    k_int = _validate_int(k, "k", min_value=1, max_value=X_valid.shape[0])
+    k_int = check_int("k", k, min_value=1, max_value=X_valid.shape[0])
 
     # For k > 1, query fitted data without passing X (skips self-distance lookup
     # and re-validation, matching the k-th distance including self).
@@ -300,8 +236,10 @@ def k_distance_curve(
     return np.sort(distances[:, -1]).astype(np.float64, copy=False)
 
 
-class DBSCANClusterer:
+class DBSCANClusterer(BaseClusterer):
     """Wrapper of ``sklearn.cluster.DBSCAN`` that produces a ``ClusterResult``."""
+
+    _fitted_attributes = ("labels_", "core_sample_indices_")
 
     def __init__(
         self,
@@ -313,8 +251,8 @@ class DBSCANClusterer:
         metric_params: dict[str, Any] | None = None,
         n_jobs: int | None = None,
     ) -> None:
-        eps_val = _validate_positive_float(eps, "eps")
-        min_samples_val = _validate_int(min_samples, "min_samples", min_value=1)
+        eps_val = check_float("eps", eps, greater_than=0)
+        min_samples_val = check_int("min_samples", min_samples, min_value=1)
 
         # metric: one of the supported names
         _validate_metric(metric)
@@ -334,7 +272,7 @@ class DBSCANClusterer:
                 f"Valid choices for this metric: {METRIC_ALGORITHMS[metric]}."
             )
 
-        leaf_size_val = _validate_int(leaf_size, "leaf_size", min_value=1)
+        leaf_size_val = check_int("leaf_size", leaf_size, min_value=1)
 
         # metric_params: None or a dict, with the keys the metric needs
         params = _validate_metric_params(metric, metric_params, algorithm)
@@ -342,7 +280,7 @@ class DBSCANClusterer:
         # n_jobs: None or a non-zero int (-1 means "all CPU cores")
         n_jobs_val: int | None = None
         if n_jobs is not None:
-            n_jobs_val = _validate_int(n_jobs, "n_jobs")
+            n_jobs_val = check_int("n_jobs", n_jobs)
             if n_jobs_val == 0:
                 raise ValueError("n_jobs must be a non-zero int or None.")
 
@@ -355,10 +293,7 @@ class DBSCANClusterer:
         self.metric_params = params
         self.n_jobs = n_jobs_val
 
-        # "Not fitted yet" marker: fit() fills it, get_result() checks it
-        self._result: ClusterResult | None = None
-        self.labels_: npt.NDArray[np.int64] | None = None
-        self.core_sample_indices_: npt.NDArray[np.int64] | None = None
+        self._reset_fit_state()
 
     def get_params(self) -> dict[str, Any]:
         """Return the constructor parameters as a plain dict."""
@@ -378,10 +313,8 @@ class DBSCANClusterer:
         Only the scikit-learn fit is timed; validation is excluded. Warnings
         raised by scikit-learn are recorded in ``metadata["warnings"]``.
         """
-        self._result = None
-        self.labels_ = None
-        self.core_sample_indices_ = None
-        X_valid = _validate_feature_matrix(X)
+        self._reset_fit_state()
+        X_valid = as_feature_matrix(X)
 
         model = DBSCAN(
             eps=self.eps,
@@ -404,17 +337,9 @@ class DBSCANClusterer:
                 f"DBSCAN returned labels of shape {labels.shape}; "
                 f"expected ({X_valid.shape[0]},)."
             )
-        unique_ids, unique_counts = np.unique(labels, return_counts=True)
-        if unique_ids[0] < NOISE_LABEL:
+        if labels.min() < NOISE_LABEL:
             raise RuntimeError("DBSCAN returned labels below the noise label -1.")
-        if unique_ids[0] == NOISE_LABEL:
-            n_noise = int(unique_counts[0])
-            cluster_ids = unique_ids[1:]
-            cluster_counts = unique_counts[1:]
-        else:
-            n_noise = 0
-            cluster_ids = unique_ids
-            cluster_counts = unique_counts
+        summary = summarize_labels(labels)
         core_indices = np.asarray(model.core_sample_indices_, dtype=np.int64)
         n_samples, n_features = X_valid.shape
 
@@ -425,10 +350,8 @@ class DBSCANClusterer:
             "n_samples": int(n_samples),
             "n_features": int(n_features),
             "n_core_samples": int(core_indices.size),
-            "noise_ratio": n_noise / n_samples,
-            "cluster_sizes": {
-                int(c): int(n) for c, n in zip(cluster_ids, cluster_counts)
-            },
+            "noise_ratio": summary.n_noise / n_samples,
+            "cluster_sizes": summary.cluster_sizes,
             "warnings": [str(w.message) for w in caught],
         }
 
@@ -438,31 +361,10 @@ class DBSCANClusterer:
             algorithm="DBSCAN",
             labels=labels.copy(),
             memberships=None,
-            n_clusters=int(cluster_ids.size),
-            n_noise=n_noise,
+            n_clusters=summary.n_clusters,
+            n_noise=summary.n_noise,
             execution_time=float(elapsed),
             metadata=metadata,
         )
         return self
 
-    def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-        """Fit on ``X`` and return int64 labels of shape ``(n_samples,)``; noise is -1."""
-        self.fit(X)
-        if self.labels_ is None:
-            raise RuntimeError("DBSCAN fit finished without producing labels.")
-        return self.labels_.copy()
-
-    def get_result(self) -> ClusterResult:
-        """Return the ``ClusterResult`` of the last fit (a copy, safe to modify).
-
-        Raises ``RuntimeError`` if called before ``fit``/``fit_predict``.
-        """
-        if self._result is None:
-            raise RuntimeError(
-                "DBSCANClusterer is not fitted; call fit() or fit_predict() first."
-            )
-        return copy.deepcopy(self._result)
-
-    def __repr__(self) -> str:
-        params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())
-        return f"DBSCANClusterer({params})"

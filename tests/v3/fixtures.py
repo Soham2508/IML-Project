@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import tempfile
+import unittest
 from pathlib import Path
 
 import numpy as np
+
+from iml_project_v3.utils.preprocessing import PreparedDataset, prepare_dataset
 
 CENTERS = ((0.0, 0.0), (5.0, 5.0), (0.0, 8.0))
 COLORS = ("red", "green", "blue")
@@ -52,3 +56,20 @@ def write_toy_folds(root: Path, name: str = "toyfolds", n_folds: int = 3) -> lis
         (directory / f"{name}.fold.{fold:06d}.test.arff").write_text(arff_text(part, name))
         (directory / f"{name}.fold.{fold:06d}.train.arff").write_text(arff_text(rows, name))
     return rows
+
+
+class ToyDatasetTestCase(unittest.TestCase):
+    """Writes the toy data set once per test class: ``cls.root`` (data root) and ``cls.dataset``."""
+
+    root: Path
+    dataset: PreparedDataset
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.root = write_toy_dataset(Path(cls._tmp.name))
+        cls.dataset = prepare_dataset("toy", str(cls.root))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()

@@ -86,9 +86,6 @@ data sets with categorical values. Data Mining and Knowledge Discovery, 2(3),
 
 from __future__ import annotations
 
-import copy
-import math
-import secrets
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -97,8 +94,17 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.core.clustering.kmeans import _check_int, _validate_feature_matrix
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
+from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.utils.statistics import summarize_per_seed
+from iml_project_v3.utils.validation import (
+    as_feature_matrix,
+    check_float,
+    check_int,
+    check_int_sequence,
+    check_random_state,
+    resolve_seed,
+)
 
 ALGORITHM_NAME = "KPrototypes"
 
@@ -106,21 +112,10 @@ ALGORITHM_NAME = "KPrototypes"
 def _validate_categorical_features(value: Any) -> tuple[int, ...]:
     if isinstance(value, (str, bytes)) or not isinstance(value, (Sequence, np.ndarray)):
         raise TypeError("categorical_features must be a sequence of column indices.")
-    indices = tuple(_check_int("categorical_features index", v, 0) for v in value)
+    indices = tuple(check_int("categorical_features index", v, min_value=0) for v in value)
     if len(set(indices)) != len(indices):
         raise ValueError(f"categorical_features has duplicate indices: {list(indices)}.")
     return tuple(sorted(indices))
-
-
-def _validate_gamma(gamma: Any) -> float | None:
-    if gamma is None:
-        return None
-    if isinstance(gamma, bool) or not isinstance(gamma, (int, float, np.integer, np.floating)):
-        raise TypeError(f"gamma must be a non-negative number or None, got {type(gamma).__name__}.")
-    gamma = float(gamma)
-    if not math.isfinite(gamma) or gamma < 0:
-        raise ValueError(f"gamma must be finite and >= 0, got {gamma}.")
-    return gamma
 
 
 def kprototypes_dissimilarity(
@@ -265,8 +260,10 @@ def _huang_run(
     )
 
 
-class KPrototypesClusterer:
+class KPrototypesClusterer(BaseClusterer):
     """K-Prototypes (Huang 1997) for mixed numeric/categorical data, producing a ``ClusterResult``."""
+
+    _fitted_attributes = ("labels_", "cluster_prototypes_", "cost_", "gamma_", "n_iter_")
 
     def __init__(
         self,
@@ -277,21 +274,13 @@ class KPrototypesClusterer:
         max_iter: int = 100,
         random_state: int | None = None,
     ) -> None:
-        self.n_clusters = _check_int("n_clusters", n_clusters, 1)
+        self.n_clusters = check_int("n_clusters", n_clusters, min_value=1)
         self.categorical_features = _validate_categorical_features(categorical_features)
-        self.gamma = _validate_gamma(gamma)
-        self.n_init = _check_int("n_init", n_init, 1)
-        self.max_iter = _check_int("max_iter", max_iter, 1)
-        self.random_state = (
-            None if random_state is None else _check_int("random_state", random_state, 0)
-        )
-
-        self._result: ClusterResult | None = None
-        self.labels_: npt.NDArray[np.int64] | None = None
-        self.cluster_prototypes_: npt.NDArray[np.float64] | None = None
-        self.cost_: float | None = None
-        self.gamma_: float | None = None
-        self.n_iter_: int | None = None
+        self.gamma = None if gamma is None else check_float("gamma", gamma, at_least=0.0)
+        self.n_init = check_int("n_init", n_init, min_value=1)
+        self.max_iter = check_int("max_iter", max_iter, min_value=1)
+        self.random_state = check_random_state(random_state)
+        self._reset_fit_state()
 
     def get_params(self) -> dict[str, Any]:
         return {
@@ -317,13 +306,8 @@ class KPrototypesClusterer:
 
     def fit(self, X: npt.NDArray[np.float64]) -> KPrototypesClusterer:
         """Cluster ``X``; only the algorithm (encoding, seeding and passes) is timed."""
-        self._result = None
-        self.labels_ = None
-        self.cluster_prototypes_ = None
-        self.cost_ = None
-        self.gamma_ = None
-        self.n_iter_ = None
-        X_valid = _validate_feature_matrix(X)
+        self._reset_fit_state()
+        X_valid = as_feature_matrix(X)
         n_samples, n_features = X_valid.shape
 
         cat_idx = list(self.categorical_features)
@@ -338,7 +322,7 @@ class KPrototypesClusterer:
                 f"n_clusters={self.n_clusters} is larger than n_samples={n_samples}."
             )
 
-        seed = secrets.randbits(32) if self.random_state is None else self.random_state
+        seed = resolve_seed(self.random_state)
 
         start = time.perf_counter()
         X_num = np.ascontiguousarray(X_valid[:, num_idx])
@@ -374,11 +358,10 @@ class KPrototypesClusterer:
                 f"Did not converge within max_iter={self.max_iter} passes; "
                 "labels and prototypes are those of the last pass."
             )
-        sizes = np.bincount(best.labels, minlength=self.n_clusters)
-        n_produced = int((sizes > 0).sum())
-        if n_produced < self.n_clusters:
+        summary = summarize_labels(best.labels)
+        if summary.n_clusters < self.n_clusters:
             warnings_list.append(
-                f"Only {n_produced} of {self.n_clusters} clusters are non-empty."
+                f"Only {summary.n_clusters} of {self.n_clusters} clusters are non-empty."
             )
 
         prototypes = np.empty((self.n_clusters, n_features), dtype=np.float64)
@@ -391,7 +374,7 @@ class KPrototypesClusterer:
             "backend": "own NumPy implementation (no clustering library)",
             "n_samples": int(n_samples),
             "n_features": int(n_features),
-            "cluster_sizes": {k: int(s) for k, s in enumerate(sizes) if s},
+            "cluster_sizes": summary.cluster_sizes,
             "warnings": warnings_list,
             "random_state_used": int(seed),
             "init_method": "random (K distinct objects, Huang 1997)",
@@ -422,31 +405,12 @@ class KPrototypesClusterer:
             algorithm=ALGORITHM_NAME,
             labels=best.labels.copy(),
             memberships=None,
-            n_clusters=n_produced,
+            n_clusters=summary.n_clusters,
             n_noise=0,
             execution_time=float(elapsed),
             metadata=metadata,
         )
         return self
-
-    def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-        self.fit(X)
-        if self.labels_ is None:
-            raise RuntimeError("KPrototypes fit finished without producing labels.")
-        return self.labels_.copy()
-
-    def get_result(self) -> ClusterResult:
-        """Return a copy of the last fit's ``ClusterResult``; ``RuntimeError`` before ``fit``."""
-        if self._result is None:
-            raise RuntimeError(
-                "KPrototypesClusterer is not fitted; call fit() or fit_predict() first."
-            )
-        return copy.deepcopy(self._result)
-
-    def __repr__(self) -> str:
-        params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())
-        return f"KPrototypesClusterer({params})"
-
 
 def cost_curve(
     X: npt.NDArray[np.float64],
@@ -462,14 +426,8 @@ def cost_curve(
     ``cost_per_seed``; plus ``k_values``, ``seeds`` and ``gamma_used``. The cost
     decreases with K, so look for the elbow and combine it with internal indices.
     """
-    if isinstance(k_values, (str, bytes)) or not isinstance(k_values, Sequence):
-        raise TypeError("k_values must be a sequence of ints.")
-    if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence):
-        raise TypeError("seeds must be a sequence of ints.")
-    if len(k_values) == 0 or len(seeds) == 0:
-        raise ValueError("k_values and seeds must be non-empty.")
-    ks = [_check_int("n_clusters", k, 1) for k in k_values]
-    seed_list = [_check_int("random_state", s, 0) for s in seeds]
+    ks = check_int_sequence("k_values", k_values, min_value=1)
+    seed_list = check_int_sequence("seeds", seeds, min_value=0)
 
     per_k: list[list[float]] = []
     gamma_used: float | None = None
@@ -487,13 +445,9 @@ def cost_curve(
             gamma_used = model.gamma_
         per_k.append(costs)
 
-    means = [float(np.mean(c)) for c in per_k]
-    stds = [float(np.std(c)) for c in per_k]
     return {
         "k_values": ks,
         "seeds": seed_list,
         "gamma_used": gamma_used,
-        "cost_mean": means,
-        "cost_std": stds,
-        "cost_per_seed": per_k,
+        **summarize_per_seed("cost", per_k),
     }

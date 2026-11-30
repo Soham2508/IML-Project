@@ -175,11 +175,22 @@ and after sorting, and the transformed data) are also printed to the console.
 
 ## Project structure
 
+Layers depend only downwards: `experiments` → `core` → `utils`.
+
 ```
 src/iml_project_v3/
-├── core/
-│   ├── contracts.py                 # ClusterResult, EvaluationResult
+├── utils/                           # shared infrastructure, no algorithm logic
+│   ├── contracts.py                 # ClusterResult, EvaluationResult, noise label (-1)
+│   ├── validation.py                # argument / feature-matrix checks used everywhere
+│   ├── statistics.py                # NaN-aware mean/std, per-seed curve summaries
+│   ├── arff_reader.py               # full data set loading
+│   ├── preprocessing.py             # encoding, scaling, imputation, data set specs
+│   ├── visualization.py             # Matplotlib figures
+│   └── paths.py                     # results/experiment_results_{N}
+├── core/                            # algorithms
 │   ├── clustering/
+│   │   ├── base.py                  # BaseClusterer: fit / fit_predict / get_result / repr
+│   │   ├── registry.py              # catalogue: names, classes, seeded, data view, reported metadata
 │   │   ├── dbscan.py, birch.py      # scikit-learn wrappers (tasks 2, 3)
 │   │   ├── kmeans.py                # own K-Means, pure Python (task 4)
 │   │   ├── kmeans_plus_plus.py      # own K-Means++ (task 5)
@@ -187,19 +198,20 @@ src/iml_project_v3/
 │   │   └── fuzzy_cmeans.py          # own Fuzzy C-Means, NumPy (task 7)
 │   ├── pca.py                       # own PCA (section 1.2, task 1)
 │   └── isomap.py                    # scikit-learn Isomap wrapper
-├── experiments/
-│   ├── evaluation.py                # ARI, purity, F-measure, DBI, silhouette, CH, confusion matrix
-│   ├── grids.py                     # parameter grids
-│   ├── runner.py                    # grid runs, aggregation, best-configuration selection, plots
-│   └── dimensionality.py            # PCA/Isomap analysis and clustering on reduced data
-└── utils/
-    ├── arff_reader.py               # full data set loading
-    ├── preprocessing.py             # encoding, scaling, imputation, data set specs
-    └── visualization.py             # Matplotlib figures
+└── experiments/                     # using the algorithms on the data sets
+    ├── grids.py                     # parameter grids (edit here to change hyperparameters)
+    ├── evaluation.py                # ARI, purity, F-measure, DBI, silhouette, CH, confusion matrix, stability
+    ├── execution.py                 # fit + evaluate one configuration; run a grid
+    ├── aggregation.py               # mean/std over seeds; label-free best-configuration selection
+    ├── analysis.py                  # parameter influence, DBSCAN search, FCM stopping, scalability
+    ├── report_plots.py              # figures of a grid run
+    ├── runner.py                    # orchestration and result files
+    └── dimensionality.py            # PCA/Isomap analysis and clustering on reduced data
 ```
 
 `*_HANDOVER.md` files next to the modules record the implementation
-decisions behind each algorithm.
+decisions behind each algorithm (written before this layout; module paths in
+them may be older).
 
 ---
 

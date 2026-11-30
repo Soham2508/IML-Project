@@ -18,7 +18,7 @@ from iml_project_v3.core.clustering.dbscan import (
     compatible_algorithms,
     k_distance_curve,
 )
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
 
 
 def _metric_case(metric: str) -> tuple[np.ndarray, dict[str, Any] | None]:

@@ -22,18 +22,15 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.manifold import Isomap
 
+from iml_project_v3.utils.validation import as_feature_matrix, check_int
+
 
 class IsomapEmbedder:
     def __init__(
         self, n_components: int = 2, n_neighbors: int = 10, metric: str = "euclidean"
     ) -> None:
-        for name, value in (("n_components", n_components), ("n_neighbors", n_neighbors)):
-            if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
-                raise TypeError(f"{name} must be an int.")
-            if value < 1:
-                raise ValueError(f"{name} must be >= 1, got {value}.")
-        self.n_components = int(n_components)
-        self.n_neighbors = int(n_neighbors)
+        self.n_components = check_int("n_components", n_components, min_value=1)
+        self.n_neighbors = check_int("n_neighbors", n_neighbors, min_value=1)
         self.metric = metric
         self.embedding_: npt.NDArray[np.float64] | None = None
 
@@ -45,9 +42,7 @@ class IsomapEmbedder:
         }
 
     def fit_transform(self, X: npt.ArrayLike) -> npt.NDArray[np.float64]:
-        X_arr = np.asarray(X, dtype=np.float64)
-        if X_arr.ndim != 2 or not np.all(np.isfinite(X_arr)):
-            raise ValueError("X must be a finite 2-D numeric array.")
+        X_arr = as_feature_matrix(X)
         if self.n_neighbors >= X_arr.shape[0]:
             raise ValueError(
                 f"n_neighbors={self.n_neighbors} must be smaller than n_samples={X_arr.shape[0]}."
