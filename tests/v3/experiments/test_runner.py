@@ -9,10 +9,13 @@ import numpy as np
 import pandas as pd
 
 from iml_project_v3.experiments.runner import (
+    analysis_tables,
     config_id,
     fit_matrix,
+    get_next_experiment_dir,
     run_algorithm,
     run_clustering_experiments,
+    run_scalability,
     run_single,
     select_best,
     summarize,
@@ -117,16 +120,63 @@ class RunnerTests(unittest.TestCase):
                 ["toy"], seeds=[0, 1], output_dir=out, data_root=self.root, quick=True, log=None
             )
             folder = Path(out) / "toy" / "clustering"
-            for name in ("runs.csv", "summary.csv", "best_configs.csv", "best_configs.json"):
+            for name in ("all_experiments_results.csv", "aggregated_results.csv",
+                         "best_configurations.csv", "best_configurations.json",
+                         "scalability_results.csv", "analysis/parameter_influence.csv",
+                         "analysis/dbscan_search_algorithm_effect.csv"):
                 self.assertTrue((folder / name).is_file(), name)
+            for name in ("all_experiments_results.csv", "aggregated_results.csv",
+                         "best_configurations.csv", "scalability_results.csv"):
+                self.assertTrue((Path(out) / name).is_file(), name)
+            self.assertIn("scalability_time_vs_n.png", {p.name for p in (folder / "plots").glob("*.png")})
             self.assertEqual(set(best["toy"]["algorithm"]),
                              {"dbscan", "birch", "kmeans", "kmeans++", "kprototypes", "fcm"})
             plots = {p.name for p in (folder / "plots").glob("*.png")}
             self.assertIn("k_selection_silhouette.png", plots)
             self.assertIn("confusion_kprototypes.png", plots)
             self.assertIn("dbscan_k_distance.png", plots)
-            runs = pd.read_csv(folder / "runs.csv")
+            runs = pd.read_csv(folder / "all_experiments_results.csv")
             self.assertTrue(np.all(runs.loc[runs["algorithm"] == "kmeans", "seed"].notna()))
+
+    def test_next_experiment_dir_increments(self) -> None:
+        with tempfile.TemporaryDirectory() as base:
+            (Path(base) / "experiment_results_2").mkdir()
+            (Path(base) / "other").mkdir()
+            first = get_next_experiment_dir(base)
+            self.assertEqual(first.name, "experiment_results_3")
+            self.assertEqual(get_next_experiment_dir(base).name, "experiment_results_4")
+
+    def test_analysis_tables(self) -> None:
+        rows = run_algorithm(self.dataset, "dbscan", [
+            {"eps": 0.2, "min_samples": 3, "metric": "euclidean", "algorithm": a}
+            for a in ("auto", "kd_tree", "brute")
+        ])
+        rows += run_algorithm(self.dataset, "fcm", [
+            {"n_clusters": 3, "m": 2.0, "init": "random_memberships", "stop_criterion": s, "tol": tol}
+            for s in ("centers", "objective") for tol in (1e-3, 1e-6)
+        ], seeds=[0, 1])
+        runs = pd.DataFrame(rows)
+        tables = analysis_tables(runs, summarize(runs))
+        effect = tables["dbscan_search_algorithm_effect"]
+        self.assertEqual(set(effect["param_algorithm"]), {"auto", "kd_tree", "brute"})
+        self.assertTrue((effect["identical_partitions_across_algorithms"] == 1.0).all())
+        stopping = tables["fcm_stopping_study"]
+        self.assertEqual(len(stopping), 4)
+        loose = stopping[(stopping["param_stop_criterion"] == "objective") & (stopping["param_tol"] == 1e-3)]
+        tight = stopping[(stopping["param_stop_criterion"] == "objective") & (stopping["param_tol"] == 1e-6)]
+        self.assertLessEqual(loose["n_iter_mean"].iloc[0], tight["n_iter_mean"].iloc[0])
+        influence = tables["parameter_influence"]
+        self.assertIn("tol", set(influence["parameter"]))
+
+    def test_run_scalability(self) -> None:
+        best = pd.DataFrame([
+            {"algorithm": "kmeans", "config_id": config_id({"n_clusters": 3})},
+            {"algorithm": "birch", "config_id": config_id({"threshold": 0.1, "n_clusters": 3})},
+        ])
+        table = run_scalability(self.dataset, best, fractions=(0.5, 1.0), seeds=(0, 1))
+        self.assertEqual(sorted(table["n_samples"].unique()), [30, 60])
+        self.assertEqual(table.loc[table["algorithm"] == "kmeans", "n_runs"].tolist(), [2, 2])
+        self.assertEqual(table.loc[table["algorithm"] == "birch", "n_runs"].tolist(), [1, 1])
 
     def test_unknown_algorithm_rejected(self) -> None:
         with self.assertRaises(ValueError):

@@ -1,0 +1,126 @@
+{
+  "dataset": "cmc",
+  "encoding": "ordinal",
+  "pca": {
+    "n_features": 12,
+    "n_components": 7,
+    "n_components_rule": 0.9,
+    "retained_variance": 0.9176133521676866,
+    "reconstruction_mse": 0.009834371046010712,
+    "reconstruction_mse_per_k": [
+      0.08536933023014294,
+      0.05928133851696645,
+      0.04331223215750713,
+      0.0302160312434827,
+      0.02116683089215671,
+      0.014276346447182899,
+      0.009834371046010712,
+      0.005693245362174029,
+      0.0029304987144739662,
+      0.001020714078087036,
+      1.970518384405615e-30,
+      2.436320099882857e-31
+    ],
+    "binary_columns_recovered_by_rounding": 0.9966055668703326,
+    "execution_time": 0.00013408396625891328
+  },
+  "clustering": {
+    "algorithm": "kmeans",
+    "params": {
+      "metric": "sqeuclidean",
+      "n_clusters": 3
+    },
+    "comparison": [
+      {
+        "algorithm": "kmeans",
+        "params": "{\"metric\": \"sqeuclidean\", \"n_clusters\": 3}",
+        "space": "original",
+        "n_features": 12,
+        "silhouette_mean": 0.3588641005961393,
+        "silhouette_std": 0.04814331817260565,
+        "davies_bouldin_mean": 1.303582001450558,
+        "davies_bouldin_std": 0.2265218452679454,
+        "calinski_harabasz_mean": 604.8054816564843,
+        "calinski_harabasz_std": 123.5069360031031,
+        "ari_mean": 0.020688685465617647,
+        "ari_std": 0.0026304689453663303,
+        "purity_mean": 0.4270875763747455,
+        "purity_std": 0.0002036659877800384,
+        "f_measure_mean": 0.3657542286410979,
+        "f_measure_std": 0.011606164193025835,
+        "silhouette_in_own_space_mean": 0.3588641005961393,
+        "silhouette_in_own_space_std": 0.04814331817260565,
+        "execution_time_mean": 0.010532641794998198,
+        "execution_time_std": 0.0031114173482445387,
+        "wall_time_mean": 0.010728441691026092,
+        "wall_time_std": 0.003116083056309535,
+        "n_clusters_mean": 3.0,
+        "n_clusters_std": 0.0,
+        "stability_ari_between_seeds": 0.7728711856141072,
+        "agreement_ari_original_vs_pca": 0.9830384742069347
+      },
+      {
+        "algorithm": "kmeans",
+        "params": "{\"metric\": \"sqeuclidean\", \"n_clusters\": 3}",
+        "space": "pca (k=7)",
+        "n_features": 7,
+        "silhouette_mean": 0.3587666947407886,
+        "silhouette_std": 0.04809490413747112,
+        "davies_bouldin_mean": 1.3069370754687886,
+        "davies_bouldin_std": 0.2245811171584986,
+        "calinski_harabasz_mean": 604.6533022106084,
+        "calinski_harabasz_std": 123.43057385630864,
+        "ari_mean": 0.0209874409708631,
+        "ari_std": 0.0024768058110560274,
+        "purity_mean": 0.4270875763747455,
+        "purity_std": 0.0002036659877800384,
+        "f_measure_mean": 0.36567493469425777,
+        "f_measure_std": 0.011623525998719271,
+        "silhouette_in_own_space_mean": 0.3940261502396742,
+        "silhouette_in_own_space_std": 0.05125500361643981,
+        "execution_time_mean": 0.008447300107218326,
+        "execution_time_std": 0.005696127280869734,
+        "wall_time_mean": 0.008609987300587818,
+        "wall_time_std": 0.005699875518991778,
+        "n_clusters_mean": 3.0,
+        "n_clusters_std": 0.0,
+        "stability_ari_between_seeds": 0.7871101502232907,
+        "agreement_ari_original_vs_pca": 0.9830384742069347
+      }
+    ]
+  },
+  "isomap": {
+    "n_components": 2,
+    "n_neighbors": 10,
+    "metric": "euclidean",
+    "reconstruction_error": 4.075027196686855,
+    "execution_time": 0.2345613749930635,
+    "warnings": [],
+    "neighbors_sweep": [
+      {
+        "n_neighbors": 5,
+        "reconstruction_error": 4.766368004403225,
+        "execution_time": 0.17467954102903605,
+        "warnings": "The number of connected components of the neighbors graph is 5 > 1. Completing the graph to fit Isomap might be slow. Increase the number of neighbors to avoid this issue. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient. | Changing the sparsity structure of a csr_matrix is expensive. lil and dok are more efficient."
+      },
+      {
+        "n_neighbors": 10,
+        "reconstruction_error": 4.075027196686808,
+        "execution_time": 0.2252676670323126,
+        "warnings": ""
+      },
+      {
+        "n_neighbors": 20,
+        "reconstruction_error": 2.4527266205425473,
+        "execution_time": 0.31430170900421217,
+        "warnings": ""
+      },
+      {
+        "n_neighbors": 40,
+        "reconstruction_error": 1.883277616685468,
+        "execution_time": 0.4848399159964174,
+        "warnings": ""
+      }
+    ]
+  }
+}

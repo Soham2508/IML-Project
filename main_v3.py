@@ -30,6 +30,7 @@ from iml_project_v3.experiments.grids import ALGORITHMS
 from iml_project_v3.experiments.runner import (
     CRITERIA,
     DISPLAY_NAMES,
+    get_next_experiment_dir,
     run_clustering_experiments,
     run_single,
 )
@@ -60,7 +61,9 @@ def _common(parser: argparse.ArgumentParser, many_datasets: bool = True) -> None
         parser.add_argument("--datasets", nargs="+", default=list(DEFAULT_DATASETS),
                             help="data set folders under --data-root (default: %(default)s)")
     parser.add_argument("--data-root", default="data", help="folder with the data sets (default: data)")
-    parser.add_argument("--output-dir", default="results/work3", help="output folder (default: %(default)s)")
+    parser.add_argument("--output-dir", default="results",
+                        help="output folder; the default creates results/experiment_results_{N} "
+                             "(the next free N, as in Work 2)")
     parser.add_argument("--encoding", choices=VALID_ENCODINGS, default="ordinal",
                         help="categorical encoding for numeric algorithms (default: %(default)s)")
 
@@ -90,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--max-noise-fraction", type=float, default=0.3)
         p.add_argument("--max-clusters", type=int, default=15)
         p.add_argument("--no-plots", action="store_true")
+        p.add_argument("--no-scalability", action="store_true",
+                       help="skip the run-time vs number-of-observations experiment")
     for p in (pca, everything):
         p.add_argument("--variance", type=float, default=0.9,
                        help="PCA keeps the smallest k reaching this explained variance; "
@@ -97,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--isomap-neighbors", type=int, default=10)
     pca.add_argument("--algorithm", choices=ELIGIBLE_ALGORITHMS, default=None,
                      help="clustering algorithm for the reduced data (default: best found in "
-                          "<output-dir>/<dataset>/clustering/best_configs.csv, else a K sweep)")
+                          "<output-dir>/<dataset>/clustering/best_configurations.csv, else a K sweep)")
     pca.add_argument("--param", action="append", type=_parse_param, default=[],
                      help="parameter of --algorithm, e.g. --param n_clusters=3")
 
@@ -120,7 +125,7 @@ def _best_configs(output_dir: str, dataset: str, data_root: str):
     from iml_project_v3.utils.arff_reader import resolve_dataset_dir
 
     _, name = resolve_dataset_dir(dataset, data_root)
-    path = Path(output_dir) / name / "clustering" / "best_configs.csv"
+    path = Path(output_dir) / name / "clustering" / "best_configurations.csv"
     return pd.read_csv(path) if path.is_file() else None
 
 
@@ -155,6 +160,7 @@ def run_cluster(args: argparse.Namespace) -> None:
         max_noise_fraction=args.max_noise_fraction,
         max_clusters=args.max_clusters,
         plots=not args.no_plots,
+        scalability=not args.no_scalability,
     )
 
 
@@ -189,6 +195,9 @@ def run_one(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.output_dir == "results":
+        args.output_dir = str(get_next_experiment_dir("results"))
+        print(f"Output folder: {args.output_dir}")
     if args.command == "cluster":
         run_cluster(args)
     elif args.command == "pca":

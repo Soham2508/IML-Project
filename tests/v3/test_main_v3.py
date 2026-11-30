@@ -47,7 +47,7 @@ class CliTests(unittest.TestCase):
     def test_all_quick(self) -> None:
         self._run("all", "--datasets", "toy", "--quick", "--seeds", "2", "--no-plots",
                   "--algorithms", "kmeans", "kmeans++", "kprototypes", "--isomap-neighbors", "5")
-        self.assertTrue((self.out / "toy" / "clustering" / "best_configs.csv").is_file())
+        self.assertTrue((self.out / "toy" / "clustering" / "best_configurations.csv").is_file())
         self.assertTrue((self.out / "toy" / "dimensionality" / "summary.json").is_file())
 
     def test_pca_with_explicit_algorithm(self) -> None:

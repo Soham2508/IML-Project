@@ -3,11 +3,14 @@
 For every data set and algorithm it runs the parameter grid of ``grids.py``
 (seeded algorithms once per seed), evaluates each run and writes:
 
-* ``runs.csv``: one row per (configuration, seed) with parameters, metrics,
-  number of clusters, noise and execution time;
-* ``summary.csv``: mean and std over seeds per configuration;
-* ``best_configs.csv`` / ``best_configs.json``: the best configuration of each
+* ``all_experiments_results.csv``: one row per (configuration, seed) with
+  parameters, metrics, number of clusters, noise and execution time;
+* ``aggregated_results.csv``: mean and std over seeds per configuration;
+* ``best_configurations.csv`` / ``.json``: the best configuration of each
   algorithm, chosen with an internal (label-free) criterion only;
+* ``scalability_results.csv``: run time of the best configurations on 25-100 %
+  of the rows; ``analysis/``: DBSCAN search-algorithm effect, FCM stopping
+  study and parameter influence tables;
 * plots: K/C selection curves, DBSCAN k-distance and eps sweeps, BIRCH
   threshold sweep, algorithm comparison bars and confusion matrices.
 
@@ -24,8 +27,10 @@ so internal metrics are comparable across algorithms.
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +45,13 @@ from iml_project_v3.core.clustering.kmeans_plus_plus import KMeansPlusPlusCluste
 from iml_project_v3.core.clustering.kprototypes import KPrototypesClusterer
 from iml_project_v3.core.contracts import ClusterResult, EvaluationResult
 from iml_project_v3.experiments.evaluation import ClusteringEvaluator
-from iml_project_v3.experiments.grids import ALGORITHMS, SEEDED_ALGORITHMS, default_grid
+from iml_project_v3.experiments.grids import (
+    ALGORITHMS,
+    FCM_STOP_CRITERION,
+    FCM_TOL,
+    SEEDED_ALGORITHMS,
+    default_grid,
+)
 from iml_project_v3.utils.preprocessing import PreparedDataset, prepare_dataset
 from iml_project_v3.utils.visualization import ClusteringVisualizer
 
@@ -237,7 +248,8 @@ def _k_curves(summary: pd.DataFrame, metric: str) -> tuple[list[int], dict[str, 
         "kmeans": {"metric": "sqeuclidean"},
         "kmeans++": {"metric": "sqeuclidean"},
         "kprototypes": {"gamma": None},
-        "fcm": {"m": 2.0, "init": "random_memberships"},
+        "fcm": {"m": 2.0, "init": "random_memberships", "stop_criterion": FCM_STOP_CRITERION,
+                "tol": FCM_TOL},
     }
     curves: dict[str, list] = {}
     stds: dict[str, list] = {}
@@ -272,6 +284,7 @@ def make_plots(
         ("silhouette", "Silhouette (higher is better)"),
         ("davies_bouldin", "Davies-Bouldin (lower is better)"),
         ("ari", "Adjusted Rand Index (after selection)"),
+        ("execution_time", "Execution time (s)"),
     ):
         ks, curves, stds = _k_curves(summary, metric)
         if curves:
@@ -302,7 +315,7 @@ def make_plots(
                 ks, curves, "K", "Huang cost", out_dir / "elbow_kprototypes.png",
                 f"{name}: K-Prototypes cost vs K", std=stds,
             ))
-    fcm = _filter(summary, "fcm", init="random_memberships")
+    fcm = _filter(summary, "fcm", init="random_memberships", stop_criterion=FCM_STOP_CRITERION, tol=FCM_TOL)
     if not fcm.empty:
         for metric, label in (("xie_beni", "Xie-Beni (lower is better)"),
                               ("partition_coefficient", "Partition coefficient"),
@@ -383,11 +396,110 @@ def make_plots(
     return plots
 
 
+def get_next_experiment_dir(base_results_dir: str | Path = "results") -> Path:
+    """Next free ``{base}/experiment_results_{N}`` folder (same convention as Work 2)."""
+    base = Path(base_results_dir)
+    base.mkdir(parents=True, exist_ok=True)
+    pattern = re.compile(r"^experiment_results_(\d+)$")
+    numbers = [int(m.group(1)) for p in base.iterdir() if p.is_dir() and (m := pattern.match(p.name))]
+    path = base / f"experiment_results_{max(numbers, default=0) + 1}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def analysis_tables(runs: pd.DataFrame, summary: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Tables answering the assignment's questions on parameters, cost and stopping rules."""
+    tables: dict[str, pd.DataFrame] = {}
+    ok = runs[runs["error"] == ""]
+
+    db = ok[ok["algorithm"] == "dbscan"]
+    if not db.empty:
+        timing = (
+            db.groupby(["param_metric", "param_algorithm"])["execution_time"]
+            .agg(["mean", "std", "count"]).reset_index()
+            .rename(columns={"mean": "execution_time_mean", "std": "execution_time_std",
+                             "count": "n_configs"})
+        )
+        signature = db.assign(sig=db[["n_clusters", "n_noise"]].astype(str).agg("/".join, axis=1)
+                              + "/" + db["ari"].round(10).astype(str))
+        same = (signature.groupby(["param_metric", "param_eps", "param_min_samples"])["sig"].nunique() == 1)
+        timing["identical_partitions_across_algorithms"] = timing["param_metric"].map(
+            same.groupby(level=0).mean()
+        )
+        tables["dbscan_search_algorithm_effect"] = timing
+
+    fcm = summary[(summary["algorithm"] == "fcm") & (summary.get("param_m") == 2.0)
+                  & (summary.get("param_init") == "random_memberships")]
+    if not fcm.empty and fcm["param_stop_criterion"].nunique() > 1:
+        cols = ["n_iter_mean", "execution_time_mean", "objective_mean", "silhouette_mean", "ari_mean"]
+        tables["fcm_stopping_study"] = (
+            fcm.groupby(["param_stop_criterion", "param_tol"])[cols].mean().reset_index()
+        )
+
+    rows = []
+    for algorithm, group in summary.groupby("algorithm", sort=False):
+        params = [c for c in group.columns if c.startswith("param_")
+                  and group[c].notna().any() and c != "param_categorical_features"]
+        for col in params:
+            values = group[col].astype(str)
+            if values.nunique() < 2:
+                continue
+            by_value = group.groupby(values)[["silhouette_mean", "ari_mean", "execution_time_mean"]].mean()
+            rows.append({
+                "algorithm": algorithm,
+                "parameter": col.removeprefix("param_"),
+                "n_values": int(values.nunique()),
+                "silhouette_spread": float(by_value["silhouette_mean"].max() - by_value["silhouette_mean"].min()),
+                "ari_spread": float(by_value["ari_mean"].max() - by_value["ari_mean"].min()),
+                "time_spread": float(by_value["execution_time_mean"].max()
+                                     - by_value["execution_time_mean"].min()),
+                "best_value_by_silhouette": by_value["silhouette_mean"].idxmax(),
+            })
+    if rows:
+        tables["parameter_influence"] = (
+            pd.DataFrame(rows).sort_values(["algorithm", "silhouette_spread"], ascending=[True, False])
+        )
+    return tables
+
+
+def run_scalability(
+    dataset: PreparedDataset,
+    best: pd.DataFrame,
+    fractions: Sequence[float] = (0.25, 0.5, 0.75, 1.0),
+    seeds: Sequence[int] = (0, 1, 2),
+) -> pd.DataFrame:
+    """Execution time of each algorithm's best configuration on random subsamples of the rows."""
+    order = np.random.default_rng(0).permutation(dataset.n_samples)
+    rows = []
+    for fraction in fractions:
+        idx = np.sort(order[: max(2, round(fraction * dataset.n_samples))])
+        subset = replace(dataset, X=dataset.X[idx], y=dataset.y[idx], X_mixed=dataset.X_mixed[idx])
+        for _, row in best.iterrows():
+            algorithm = row["algorithm"]
+            for seed in seeds if algorithm in SEEDED_ALGORITHMS else [None]:
+                params = best_params(row)
+                if seed is not None:
+                    params["random_state"] = seed
+                try:
+                    result = build_clusterer(algorithm, params).fit(fit_matrix(algorithm, subset)).get_result()
+                except (ValueError, RuntimeError):
+                    continue
+                rows.append({"dataset": dataset.name, "algorithm": algorithm, "n_samples": len(idx),
+                             "n_features": subset.X.shape[1], "seed": seed,
+                             "execution_time": result.execution_time})
+    frame = pd.DataFrame(rows)
+    if frame.empty:
+        return frame
+    return (frame.groupby(["dataset", "algorithm", "n_samples", "n_features"])["execution_time"]
+            .agg(execution_time_mean="mean", execution_time_std=lambda s: s.std(ddof=0),
+                 n_runs="count").reset_index())
+
+
 def run_clustering_experiments(
     datasets: Sequence[str],
     algorithms: Sequence[str] = ALGORITHMS,
     seeds: Sequence[int] = DEFAULT_SEEDS,
-    output_dir: str | Path = "results/work3",
+    output_dir: str | Path = "results/experiment_results_1",
     data_root: str | Path = "data",
     encoding: str = "ordinal",
     quick: bool = False,
@@ -395,15 +507,26 @@ def run_clustering_experiments(
     max_noise_fraction: float = 0.3,
     max_clusters: int = 15,
     plots: bool = True,
+    scalability: bool = True,
     log: Callable[[str], None] | None = print,
 ) -> dict[str, pd.DataFrame]:
-    """Run the grids of ``algorithms`` on ``datasets``; returns the best configurations per data set."""
+    """Run the grids of ``algorithms`` on ``datasets``; returns the best configurations per data set.
+
+    Writes ``all_experiments_results.csv``, ``aggregated_results.csv`` and
+    ``best_configurations.csv`` (file names of Work 2) for all data sets in
+    ``output_dir`` and per data set in ``output_dir/<dataset>/clustering``.
+    """
     unknown = set(algorithms) - set(ALGORITHMS)
     if unknown:
         raise ValueError(f"Unknown algorithms {sorted(unknown)}; choose from {ALGORITHMS}.")
     evaluator = ClusteringEvaluator()
     out_root = Path(output_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
     best_by_dataset: dict[str, pd.DataFrame] = {}
+    combined: dict[str, list[pd.DataFrame]] = {
+        "all_experiments_results": [], "aggregated_results": [], "best_configurations": [],
+        "scalability_results": [],
+    }
     for name in datasets:
         dataset = prepare_dataset(name, str(data_root), encoding)
         out_dir = out_root / dataset.name / "clustering"
@@ -423,14 +546,37 @@ def run_clustering_experiments(
             summary, criterion=criterion, max_noise_fraction=max_noise_fraction,
             max_clusters=max_clusters,
         )
-        runs.to_csv(out_dir / "runs.csv", index=False)
-        summary.to_csv(out_dir / "summary.csv", index=False)
-        best.to_csv(out_dir / "best_configs.csv", index=False)
-        (out_dir / "best_configs.json").write_text(json.dumps(
+        outputs = {"all_experiments_results": runs, "aggregated_results": summary,
+                   "best_configurations": best}
+        if scalability and not best.empty:
+            outputs["scalability_results"] = run_scalability(
+                dataset, best, fractions=(0.5, 1.0) if quick else (0.25, 0.5, 0.75, 1.0),
+                seeds=seeds[:1] if quick else seeds[:3],
+            )
+        for key, frame in outputs.items():
+            frame.to_csv(out_dir / f"{key}.csv", index=False)
+            combined[key].append(frame)
+        (out_dir / "best_configurations.json").write_text(json.dumps(
             {row["algorithm"]: best_params(row) for _, row in best.iterrows()}, indent=2
         ))
+        analysis_dir = out_dir / "analysis"
+        analysis_dir.mkdir(exist_ok=True)
+        for key, frame in analysis_tables(runs, summary).items():
+            frame.to_csv(analysis_dir / f"{key}.csv", index=False)
         if plots:
             make_plots(dataset, runs, summary, best, out_dir / "plots", evaluator)
+            scaling = outputs.get("scalability_results")
+            if scaling is not None and not scaling.empty:
+                curves = {}
+                for algorithm, group in scaling.groupby("algorithm", sort=False):
+                    curves[DISPLAY_NAMES[algorithm]] = group.sort_values("n_samples")["execution_time_mean"].tolist()
+                ns = sorted(scaling["n_samples"].unique())
+                if all(len(v) == len(ns) for v in curves.values()):
+                    ClusteringVisualizer().plot_curves(
+                        ns, curves, "Number of observations", "Execution time (s)",
+                        out_dir / "plots" / "scalability_time_vs_n.png",
+                        f"{dataset.name}: execution time of the best configurations vs n",
+                    )
         if log:
             cols = ["algorithm", "config_id", "n_clusters_mean", "silhouette_mean",
                     "davies_bouldin_mean", "ari_mean", "purity_mean", "execution_time_mean"]
@@ -438,4 +584,8 @@ def run_clustering_experiments(
                 log(best[cols].round(4).to_string(index=False))
             log(f"  -> {out_dir}\n")
         best_by_dataset[dataset.name] = best
+    for key, frames in combined.items():
+        frames = [f for f in frames if not f.empty]
+        if frames:
+            pd.concat(frames, ignore_index=True).to_csv(out_root / f"{key}.csv", index=False)
     return best_by_dataset

@@ -39,7 +39,11 @@ KMEANS_METRICS: tuple[str, ...] = ("sqeuclidean", "manhattan")
 KPROTOTYPES_GAMMAS: tuple[float | None, ...] = (None, 0.1, 0.5, 1.0)
 FCM_M_VALUES: tuple[float, ...] = (1.5, 2.0, 2.5, 3.0)
 FCM_INITS: tuple[str, ...] = ("random_memberships", "random_centers")
-FCM_STOP_CRITERIA: tuple[str, ...] = ("centers",)
+FCM_STOP_CRITERION: str = "centers"
+FCM_TOL: float = 1e-5
+# Stopping-rule study (m=2, random_memberships): every criterion with every tolerance.
+FCM_STOP_CRITERIA: tuple[str, ...] = ("centers", "memberships", "objective")
+FCM_TOLS: tuple[float, ...] = (1e-3, 1e-5, 1e-7)
 
 
 def dbscan_eps_candidates(
@@ -92,11 +96,19 @@ def default_grid(algorithm: str, dataset: PreparedDataset, quick: bool = False) 
     if algorithm == "fcm":
         m_values = (2.0,) if quick else FCM_M_VALUES
         inits = FCM_INITS[:1] if quick else FCM_INITS
-        return [
-            {"n_clusters": c, "m": m, "init": init, "stop_criterion": stop}
+        grid = [
+            {"n_clusters": c, "m": m, "init": init, "stop_criterion": FCM_STOP_CRITERION, "tol": FCM_TOL}
             for init in inits
-            for stop in FCM_STOP_CRITERIA
             for m in m_values
             for c in ks
         ]
+        if not quick:
+            grid += [
+                {"n_clusters": c, "m": 2.0, "init": "random_memberships", "stop_criterion": stop, "tol": tol}
+                for stop in FCM_STOP_CRITERIA
+                for tol in FCM_TOLS
+                for c in ks
+                if (stop, tol) != (FCM_STOP_CRITERION, FCM_TOL)
+            ]
+        return grid
     raise ValueError(f"Unknown algorithm {algorithm!r}; choose from {ALGORITHMS}.")

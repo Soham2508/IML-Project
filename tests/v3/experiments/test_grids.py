@@ -49,7 +49,11 @@ class GridTests(unittest.TestCase):
         self.assertEqual(ks, set(range(2, 11)))
         for params in default_grid("kprototypes", self.dataset):
             self.assertEqual(params["categorical_features"], self.dataset.categorical_indices)
-        self.assertEqual({p["m"] for p in default_grid("fcm", self.dataset)}, {1.5, 2.0, 2.5, 3.0})
+        fcm = default_grid("fcm", self.dataset)
+        self.assertEqual({p["m"] for p in fcm}, {1.5, 2.0, 2.5, 3.0})
+        self.assertEqual({p["stop_criterion"] for p in fcm}, {"centers", "memberships", "objective"})
+        self.assertEqual({p["tol"] for p in fcm}, {1e-3, 1e-5, 1e-7})
+        self.assertEqual(len(fcm), len({tuple(sorted(p.items())) for p in fcm}))
         birch = default_grid("birch", self.dataset)
         self.assertIn(None, {p["n_clusters"] for p in birch})
         self.assertGreater(len({p["threshold"] for p in birch}), 1)

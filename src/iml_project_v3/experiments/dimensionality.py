@@ -21,7 +21,7 @@
 
 "Best algorithm" means the highest mean silhouette (clustering quality,
 label-free) among the eligible algorithms, taken from the clustering run's
-``best_configs.csv`` when given, otherwise from a small K sweep done here.
+``best_configurations.csv`` when given, otherwise from a small K sweep done here.
 """
 
 from __future__ import annotations
@@ -152,7 +152,7 @@ def compare_spaces(
 
 def run_dimensionality_analysis(
     dataset_name: str,
-    output_dir: str | Path = "results/work3",
+    output_dir: str | Path = "results/experiment_results_1",
     data_root: str | Path = "data",
     encoding: str = "ordinal",
     variance: float = 0.9,
