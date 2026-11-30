@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from iml_project_v3.utils.preprocessing import (
+    DatasetSpec,
+    encode_frame,
+    prepare_dataset,
+)
+
+
+def _frame() -> tuple[pd.DataFrame, list[str]]:
+    frame = pd.DataFrame(
+        {
+            "age": [20.0, 40.0, np.nan, 60.0],
+            "const": [7.0, 7.0, 7.0, 7.0],
+            "smoker": ["no", "yes", "no", np.nan],
+            "edu": ["1", "3", "2", "3"],
+            "color": ["red", "blue", "green", "red"],
+            "code": [1.0, 4.0, 4.0, 10.0],
+            "class": ["b", "a", "b", "a"],
+        }
+    )
+    types = ["numeric", "numeric", "nominal", "nominal", "nominal", "numeric", "nominal"]
+    return frame, types
+
+
+SPEC = DatasetSpec("synthetic", categorical=("code",), ordinal=("edu",))
+
+
+class EncodeFrameTests(unittest.TestCase):
+    def test_ordinal_encoding(self) -> None:
+        frame, types = _frame()
+        data = encode_frame(frame, types, SPEC, "ordinal")
+        self.assertEqual(
+            data.feature_names,
+            ["age", "const", "smoker", "edu", "color=blue", "color=green", "color=red",
+             "code=1.0", "code=4.0", "code=10.0"],
+        )
+        # age: median imputation (40) then min-max scaling.
+        np.testing.assert_allclose(data.X[:, 0], [0.0, 0.5, 0.5, 1.0])
+        np.testing.assert_allclose(data.X[:, 1], 0.0)  # constant column
+        np.testing.assert_allclose(data.X[:, 2], [0, 1, 0, 0])  # binary, NaN -> mode "no"
+        np.testing.assert_allclose(data.X[:, 3], [0.0, 1.0, 0.5, 1.0])  # ordinal rank
+        np.testing.assert_allclose(data.X[:, 4:7], [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+        np.testing.assert_allclose(data.X[:, 7:], [[1, 0, 0], [0, 1, 0], [0, 1, 0], [0, 0, 1]])
+        self.assertTrue(np.all((data.X >= 0) & (data.X <= 1)))
+        self.assertEqual(data.info["n_missing"], 2)
+        self.assertEqual(data.info["attribute_roles"]["code"], "one-hot")
+
+    def test_onehot_encoding_expands_ordinal(self) -> None:
+        frame, types = _frame()
+        data = encode_frame(frame, types, SPEC, "onehot")
+        self.assertIn("edu=2", data.feature_names)
+        self.assertEqual(data.X.shape[1], 12)
+
+    def test_class_kept_apart(self) -> None:
+        frame, types = _frame()
+        data = encode_frame(frame, types, SPEC)
+        self.assertEqual(data.class_names, ["a", "b"])
+        np.testing.assert_array_equal(data.y, [1, 0, 1, 0])
+        self.assertNotIn("class", data.attribute_names)
+        self.assertFalse(any(name.startswith("class") for name in data.feature_names))
+
+    def test_mixed_view_for_kprototypes(self) -> None:
+        frame, types = _frame()
+        data = encode_frame(frame, types, SPEC)
+        self.assertEqual(data.categorical_indices, [2, 3, 4, 5])
+        self.assertEqual(data.X_mixed.shape, (4, 6))
+        np.testing.assert_allclose(data.X_mixed[:, 5], [0, 1, 1, 2])  # numeric sort of levels
+        np.testing.assert_allclose(data.X_mixed[:, 0], data.X[:, 0])
+
+    def test_invalid_inputs(self) -> None:
+        frame, types = _frame()
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types, SPEC, "binary")
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types, DatasetSpec("x", categorical=("missing",)))
+        frame.loc[0, "class"] = np.nan
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types, SPEC)
+
+
+class RealDatasetTests(unittest.TestCase):
+    def test_project_datasets(self) -> None:
+        cmc = prepare_dataset("cmc")
+        self.assertEqual(cmc.X.shape, (1473, 12))
+        self.assertEqual(len(cmc.categorical_indices), 7)
+        self.assertEqual(prepare_dataset("cmc", encoding="onehot").X.shape[1], 21)
+        heart = prepare_dataset("heart-statlog")
+        self.assertEqual(heart.X.shape[0], 270)
+        self.assertEqual(len(heart.categorical_indices), 7)
+        self.assertEqual(heart.info["attribute_roles"]["sex"], "binary")
+        self.assertEqual(heart.info["attribute_roles"]["chest"], "one-hot")
+        grid = prepare_dataset("grid")
+        self.assertEqual(grid.X.shape, (1888, 2))
+        self.assertEqual(grid.categorical_indices, [])
+        for data in (cmc, heart, grid):
+            self.assertTrue(np.all((data.X >= 0) & (data.X <= 1)))
+            self.assertIn(data.name, data.summary())
+
+
+if __name__ == "__main__":
+    unittest.main()
