@@ -1,4 +1,4 @@
-# IML Practice: Classification Framework (Lazy, Eager Learning & Instance Reduction)
+# IML Practice: Clustering and Visualization Framework (Work 3)
 
 ## Team
 
@@ -9,12 +9,12 @@
 
 ## Environment
 
-- **Python Version:** `3.11.9` (compatible with Python 3.11+)
+- **Python Version:** `3.11.18` (compatible with Python 3.11+)
 - **Tested Operating Systems:**
-  - Windows 11 (tested in PowerShell and Command Prompt)
   - macOS (tested in Zsh)
+  - The code uses only relative paths and the libraries in `requirements.txt`, so it runs unchanged on Windows 11 (PowerShell or Command Prompt).
 - **Hardware Requirements:** Standard multi-core CPU (e.g., Intel/AMD x86_64 or Apple Silicon ARM64). No GPU or specialized accelerator hardware is required.
-- **Software Requirements:** Python 3.11+ and standard `pip` package manager. All external libraries are documented in `requirements.txt`.
+- **Software Requirements:** Python 3.11+ and the standard `pip` package manager. All external libraries are pinned in `requirements.txt` (NumPy, SciPy, pandas, scikit-learn, Matplotlib).
 
 ---
 
@@ -23,79 +23,92 @@
 The submission package follows the required organization:
 
 ```
-submission.zip
-├── report.pdf                      # Practice scientific and technical report (outside code/)
-└── code/                           # Mandatory root directory containing all executable code
-    ├── README.md                   # Operational guide and reproduction manual
+<NameSurname...>_w3.zip
+├── report.pdf                      # Scientific and technical report (outside code/)
+└── code/                           # Root directory containing all executable code
+    ├── README.md                   # Operational guide and reproduction manual (this file)
     ├── requirements.txt            # Pinned package dependencies
-    ├── main.py                     # Unified executable command-line entry point
-    ├── data/                       # Predefined 10-fold cross-validation datasets
-    │   ├── grid/                   # TAO-Grid 2D synthetic dataset (10 train/test ARFF pairs)
-    │   └── heart-statlog/          # Heart-Statlog clinical dataset (10 train/test ARFF pairs)
-    ├── results/                    # Auto-created output folder for experiment CSV artifacts
-    │   └── experiment_results_1/   # Sample baseline KNN execution directory
+    ├── main_v3.py                  # Unified command-line entry point
+    ├── data/                       # ARFF data sets (the 10 Work 2 test folds of each data set are combined)
+    │   ├── cmc/                    # Contraceptive method choice: 1,473 rows, 2 numeric + 7 nominal, 3 classes (mixed)
+    │   ├── grid/                   # TAO-Grid: 1,888 rows, 2 numeric, 2 classes (numeric)
+    │   └── heart-statlog/          # Heart-Statlog: 270 rows, 6 numeric + 7 coded categorical, 2 classes (mixed)
+    ├── results/                    # Auto-created output folder
+    │   └── experiment_results_{N}/ # One folder per run (see Outputs)
     ├── src/
-    │   └── iml_project/            # Main project package
-    │       ├── core/               # Learning algorithms, reduction, voting, and retention
-    │       │   ├── instance_reduction.py # InstanceReducer base class, FCNN3, RNG2, DROP3
-    │       │   ├── knn.py          # KNNClassifier and kNNAlgorithm (from scratch)
-    │       │   ├── svm.py          # svmAlgorithm (eager wrapper for scikit-learn SVC)
-    │       │   ├── random_forest.py# rfAlgorithm (eager wrapper for RandomForestClassifier)
-    │       │   ├── voting.py       # MajorityVoting and InverseDistanceWeightedVoting
-    │       │   └── retention.py    # CaseBase container and retention policies (NR, AR, DC, OG)
-    │       ├── experiments/        # Experiment execution, metrics, and statistical analysis
-    │       │   ├── runner.py       # Cross-validation experiment matrices for KNN, SVM, and RF
-    │       │   └── evaluation.py   # Aggregation, metric calculation, and statistical tests
-    │       └── utils/              # Data parsing, feature preprocessing, and metrics
-    │           ├── arff_reader.py  # ARFF file loading and fold pairing
-    │           ├── distance_metrics.py # Vector and nominal distance functions (Euclidean, IVDM, etc.)
-    │           ├── folds.py        # 10-fold CV discovery and structure validation
-    │           └── preprocessing.py# Preprocessor (scaling, imputation, encoding, leakage-free reduction)
-    └── tests/                      # Automated unit test suite (52 tests across 6 modules)
-        ├── test_core_algorithms.py # Hand-calculated metric, voting, and retention tests
-        ├── test_data_pipeline.py   # Fold discovery, validation, and ARFF parsing tests
-        ├── test_eager_models.py    # SVM/RF wrappers and parameter validation tests
-        ├── test_experiments.py     # Experiment grid execution and directory versioning tests
-        ├── test_instance_reduction.py # FCNN3, RNG2/RNGE2, and DROP3 algorithm tests
-        └── test_preprocessing.py   # Feature inference, scaling, and zero-leakage tests
+    │   └── iml_project_v3/         # Main project package (layers depend only downwards: experiments → core → utils)
+    │       ├── core/               # Algorithms
+    │       │   ├── clustering/
+    │       │   │   ├── base.py         # BaseClusterer: shared fit_predict / get_result / repr
+    │       │   │   ├── registry.py     # Algorithm catalogue: names, classes, seeding, data view
+    │       │   │   ├── dbscan.py       # DBSCANClusterer (scikit-learn wrapper, task 2)
+    │       │   │   ├── birch.py        # BIRCHClusterer (scikit-learn wrapper, task 3)
+    │       │   │   ├── kmeans.py       # KMeansClusterer (own code, pure Python, task 4)
+    │       │   │   ├── kmeans_plus_plus.py # KMeansPlusPlusClusterer (own code, task 5)
+    │       │   │   ├── kprototypes.py  # KPrototypesClusterer (own code, NumPy, task 6)
+    │       │   │   └── fuzzy_cmeans.py # FuzzyCMeansClusterer (own code, NumPy, task 7)
+    │       │   ├── pca.py          # PCA (own code, section 1.2 task 1)
+    │       │   └── isomap.py       # IsomapEmbedder (scikit-learn wrapper)
+    │       ├── experiments/        # Running the algorithms on the data sets
+    │       │   ├── grids.py        # Parameter grids of every algorithm
+    │       │   ├── evaluation.py   # ClusteringEvaluator: ARI, purity, F-measure, DBI, silhouette, CH, confusion matrix
+    │       │   ├── execution.py    # Fit and evaluate one configuration; run a grid
+    │       │   ├── aggregation.py  # Mean/std over seeds; label-free best-configuration selection
+    │       │   ├── analysis.py     # Parameter influence, DBSCAN search algorithms, FCM stopping rules, scalability
+    │       │   ├── report_plots.py # Figures of a grid run
+    │       │   ├── runner.py       # Orchestration of the clustering experiments and result files
+    │       │   └── dimensionality.py # PCA/Isomap analysis and clustering on the reduced data
+    │       └── utils/              # Shared infrastructure (no algorithm logic)
+    │           ├── contracts.py    # ClusterResult, EvaluationResult, noise label (-1)
+    │           ├── validation.py   # Argument and feature-matrix checks used by every module
+    │           ├── statistics.py   # NaN-aware mean/std and per-seed summaries
+    │           ├── arff_reader.py  # Full data set loading
+    │           ├── preprocessing.py# Encoding, scaling, imputation, data set specifications
+    │           ├── visualization.py# ClusteringVisualizer (Matplotlib, headless)
+    │           └── paths.py        # results/experiment_results_{N}
+    └── tests/v3/                   # Automated unit test suite (287 tests across 24 modules)
+        ├── core/                   # Every clusterer, PCA, Isomap, base class and registry
+        ├── experiments/            # Grids, execution, aggregation, analysis, evaluation, PCA/Isomap pipeline, runner
+        ├── utils/                  # Reader, preprocessing, validation, statistics, contracts, paths, plots
+        └── test_main_v3.py         # Command-line interface
 ```
+
+> [!NOTE]
+> The repository also contains Work 2 (`main_v2.py`, `src/iml_project_v2/`, `tests/v2/`, documented in `README_v2.md`). The two packages are independent: `iml_project_v3` imports nothing from `iml_project_v2`.
 
 ### Class Design and Responsibilities
 
-The codebase adheres to modular, object-oriented design principles with clear single-responsibility separation and explicit public interfaces:
+The codebase follows modular, object-oriented design with single-responsibility modules and explicit public interfaces:
 
-1. **`InstanceReducer` (`src/iml_project/core/instance_reduction.py`)**:
+1. **`BaseClusterer` (`src/iml_project_v3/core/clustering/base.py`)**:
 
-   - *Abstract Base Class* for instance selection and editing algorithms.
-   - *Public Interface:* `fit(X, y)` fits the reduction logic strictly on training fold data; `transform(X, y)` returns the filtered instances `(X_reduced, y_reduced)`; `fit_transform(X, y)` combines both.
+   - *Abstract Base Class* shared by the six clusterers.
+   - *Public Interface:* `fit(X)` clusters a numeric matrix and stores a `ClusterResult`; `fit_predict(X)` returns `int64` labels (noise = `-1`); `get_result()` returns a deep copy of the `ClusterResult` (`RuntimeError` before `fit`); `get_params()` returns the constructor parameters.
    - *Subclasses:*
-     - `FCNN3`: 1-NN consistent condensation initializing with the centroid representative of the majority class and iteratively incorporating the closest Voronoi enemy of the cell with the highest enemy count.
-     - `RNG2` (alias `RNGE2`): Graph-based editing that constructs a Relative Neighbourhood Graph and prunes instances whose graph neighborhood is dominated by opposing classes.
-     - `DROP3`: Decremental reduction algorithm performing an initial ENN noise filtering pass followed by an ordered associate-based pruning loop sorted by distance to nearest enemy.
-   - *Factory:* `get_instance_reducer(method, distance_metric, **kwargs)`.
-2. **`KNNClassifier` & `kNNAlgorithm` (`src/iml_project/core/knn.py`)**:
+     - `DBSCANClusterer` and `BIRCHClusterer`: validated wrappers of `sklearn.cluster.DBSCAN` and `sklearn.cluster.Birch` (23 DBSCAN metrics, metric/search-algorithm compatibility checks, `k_distance_curve` for label-free `eps` selection).
+     - `KMeansClusterer`: Lloyd's algorithm in pure Python (no library inside the algorithm), random distinct data points as seeds, squared Euclidean + mean update, and the Manhattan + median extension.
+     - `KMeansPlusPlusClusterer`: identical to K-Means except the D² seeding of Arthur & Vassilvitskii (2007), so comparisons isolate the effect of initialization.
+     - `KPrototypesClusterer`: Huang (1997) for mixed data: squared Euclidean on numeric attributes + γ × categorical mismatches, means and modes as prototypes, online allocation and reallocation.
+     - `FuzzyCMeansClusterer`: Bezdek's original FCM with memberships, three stopping criteria, two random initializations, and the PC/PE/Xie–Beni validity indices.
+   - *Catalogue:* `registry.py` records each algorithm's display name, class, whether it uses random seeds, which data view it clusters, and which metadata the result tables report; `build_clusterer(name, params)` instantiates any of them.
+2. **`PCA` & `IsomapEmbedder` (`src/iml_project_v3/core/pca.py`, `isomap.py`)**:
 
-   - Non-parametric lazy learning classifier implemented from scratch without black-box nearest-neighbor dependencies.
-   - *State Management:* Instantiated with `KNNClassifier(distance_metric, k, voting_strategy, retention_policy)`.
-   - *Execution Lifecycle:* `fit(X, y)` populates an internal `CaseBase`; `predict(X)` evaluates test instances by querying pairwise distances, locating the $k$ nearest stored cases, delegating vote aggregation to the `VotingStrategy`, and conditionally updating the `CaseBase` according to the active `RetentionPolicy`.
-3. **`CaseBase` & `RetentionPolicy` (`src/iml_project/core/retention.py`)**:
+   - `PCA`: own implementation (steps 1–9 of the assignment): mean vector, covariance matrix, `numpy.linalg.eigh`, sorted eigenpairs, k chosen as an int or as the explained-variance fraction, `transform`, `inverse_transform`, reconstruction error and a console `report()`.
+   - `IsomapEmbedder`: wrapper of `sklearn.manifold.Isomap` that records run time, reconstruction error and disconnected-graph warnings.
+3. **`ClusteringEvaluator` (`src/iml_project_v3/experiments/evaluation.py`)**:
 
-   - `CaseBase`: Stateful container storing active prototypes `(X, y)`. Supports dynamic additions (`add`), removals (`remove`), and vectorized distance queries.
-   - `RetentionPolicy` (ABC): Implements incremental learning policies via `update(case_base, query_x, predicted_y, true_y, neighbors)`.
-   - Policies include: `NeverRetain` (`nr`), `AlwaysRetain` (`ar`), `DifferentClassRetain` (`dc`, retains misclassified instances), and `OnlyGreaterRetain` (`og`, retains instances misclassified with high neighbor confidence).
-4. **`VotingStrategy` (`src/iml_project/core/voting.py`)**:
+   - External metrics (ARI, purity, pairwise F-measure, confusion matrix) and internal metrics (Davies–Bouldin, silhouette, Calinski–Harabasz), with explicit noise conventions and `*_no_noise` variants.
+   - `aggregate_results` returns mean and population std (`ddof=0`) over runs; `mean_pairwise_ari` measures stability across seeds.
+4. **`PreparedDataset` & `prepare_dataset` (`src/iml_project_v3/utils/preprocessing.py`)**:
 
-   - *Abstract Base Class* defining `decide(neighbor_classes, neighbor_distances, class_priors)`.
-   - `MajorityVoting`: Unweighted plurality vote with deterministic tie-breaking by class prior probabilities.
-   - `InverseDistanceWeightedVoting`: Distance-weighted vote proportional to $1 / (d + \epsilon)$ to prioritize closer neighbors.
-5. **`svmAlgorithm` & `rfAlgorithm` (`src/iml_project/core/svm.py`, `random_forest.py`)**:
+   - Loads a complete data set, removes the class (kept only for evaluation after clustering) and applies **one preprocessing to every algorithm**: numeric attributes median-imputed and min-max scaled to [0, 1]; binary attributes as one 0/1 column; ordinal attributes as scaled ranks (or one-hot with `--encoding onehot`); other nominal attributes one-hot; categorical attributes mode-imputed.
+   - Provides a second view, `X_mixed` (numeric scaled + category codes), for K-Prototypes. Heart-Statlog's coded attributes (`sex`, `chest`, `thal`, …) are declared categorical in `DATASET_SPECS`.
+5. **Experiment pipeline (`src/iml_project_v3/experiments/`)**:
 
-   - Eager learning wrappers integrating `sklearn.svm.SVC` and `sklearn.ensemble.RandomForestClassifier` into the standardized practice pipeline.
-   - Follow standard `fit(X, y)` and `predict(X)` conventions while recording training fit latency, prediction efficiency, and retention ratios.
-6. **`Preprocessor` (`src/iml_project/utils/preprocessing.py`)**:
+   - `grids.py` defines every parameter grid; `execution.py` fits and evaluates each configuration; `aggregation.py` averages over seeds and selects the best configuration by an internal criterion only (class labels are never used to choose parameters); `analysis.py` and `report_plots.py` produce the analysis tables and figures; `runner.py` orchestrates them and writes the result files; `dimensionality.py` runs the PCA/Isomap study.
+6. **`ClusteringVisualizer` (`src/iml_project_v3/utils/visualization.py`)**:
 
-   - Enforces **zero data leakage**: feature-type inference, numeric min-max bounds $[0, 1]$, median imputation, categorical mode imputation/encoding, and IVDM conditional probability tables are computed strictly on `X_train`. Test folds (`X_test`) are transformed using training statistics only.
-   - Coordinates instance reduction hooks: when enabled, instance reduction algorithms filter training instances *after* scaling and imputation but *before* model training.
+   - Headless Matplotlib figures (no global `pyplot` state): data and cluster scatter plots, algorithm comparisons, parameter curves with ±std bands, PCA vs Isomap panels and confusion-matrix heatmaps. Noise (`-1`) is always drawn as grey "x".
 
 ---
 
@@ -105,7 +118,7 @@ Follow these steps to set up the working environment and install dependencies on
 
 ### 1. Open a terminal in the code folder
 
-Navigate to the root `code/` directory (where `main.py` and `requirements.txt` reside):
+Navigate to the root `code/` directory (where `main_v3.py` and `requirements.txt` reside):
 
 ```bash
 cd <path-to-submission>/code
@@ -141,7 +154,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-### 5. Run the experiments described in the README while the environment is active.
+### 5. Run the experiments described in this README while the environment is active.
 
 ### 6. Deactivate the environment after the experiments have finished
 
@@ -153,81 +166,104 @@ deactivate
 
 ## Execution order
 
-- **Independent Experiments:** Every standard experiment (e.g., KNN without reduction, KNN with FCNN3/RNG2/DROP3, SVM, or Random Forest) can be executed in **any order**. Output directories and result files are automatically created by the runner if they do not exist.
-- **Statistical Comparison Dependency (`--knn-baseline-dir`):**
-  - If you run an eager learning experiment (SVM or RF) with the `--knn-baseline-dir` flag to calculate paired Student's $t$-tests against the KNN baseline on identical folds, the **KNN baseline experiment must be run first** so that its output directory exists.
-  - *Example order:*
-    1. Run KNN baseline:
+- **Independent Experiments:** `cluster`, `pca`, `all` and `single` can be executed in **any order**. Output directories and result files are created automatically.
+- **Using the clustering results in the PCA study (`pca`):**
+  - Without `--algorithm`, `pca` clusters the reduced data with the best of K-Means, K-Means++ and K-Prototypes found by a previous `cluster` run **in the same output folder** (`<output-dir>/<dataset>/clustering/best_configurations.csv`). If none exists, it runs a small label-free K sweep itself.
+  - `all` does both steps in one folder. To run them separately, run `cluster` first and pass its folder to `pca`:
+    1. Run the clustering grids:
        ```bash
-       python main.py --model knn --dataset all --output-dir results/knn_baseline
+       python main_v3.py cluster
        ```
-    2. Run SVM or Random Forest comparing against the generated baseline:
+    2. Run the PCA/Isomap study on the folder created by step 1 (for example `results/experiment_results_1`):
        ```bash
-       python main.py --model svm --dataset all --knn-baseline-dir results/knn_baseline
+       python main_v3.py pca --output-dir results/experiment_results_1
        ```
 
 ---
 
 ## Entry points
 
-1. **`main.py` (Primary CLI Entry Point):**
-   - **Path:** `main.py`
-   - **Purpose:** Central executable script that parses command-line arguments, loads predefined cross-validation folds, executes training and inference grids, performs instance reduction, aggregates evaluation metrics, computes statistical tests, and exports structured CSV reports.
+1. **`main_v3.py` (Primary CLI Entry Point):**
+   - **Path:** `main_v3.py`
+   - **Purpose:** Parses command-line arguments, loads and preprocesses the data sets, runs the clustering grids, selects the best configurations, runs the scalability and PCA/Isomap analyses, and exports CSV reports and figures. It has four commands:
+     - `cluster`: parameter grids of the clustering algorithms;
+     - `pca`: PCA (own implementation) and Isomap analysis, and clustering on the reduced data;
+     - `all`: `cluster` followed by `pca` in the same output folder;
+     - `single`: one algorithm with explicit parameters.
 2. **Automated Test Suite Entry Point:**
-   - **Command:** `python -m unittest discover -s tests -t .`
-   - **Purpose:** Executes 52 automated unit tests verifying correctness across instance reduction algorithms, distance metrics, voting strategies, retention policies, eager models, and preprocessing pipelines.
+   - **Command:** `python -m unittest discover -s tests/v3 -t .`
+   - **Purpose:** Executes 287 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, plots and command-line interface.
 
 ---
 
 ## Parameters
 
-All command-line arguments are introduced with explicit flags (no positional parameters are required).
+All command-line arguments are introduced with explicit flags after the command (`python main_v3.py <command> [options]`); no positional parameters are required besides the command.
 
-### General and Execution Parameters
+### General Parameters (all commands)
 
-| Parameter                    | Type                 | Valid Values                                       | Default     | Purpose / Scope                                                                                                                                              |
-| :--------------------------- | :------------------- | :------------------------------------------------- | :---------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--model`                  | Optional string      | `knn`, `svm`, `rf`, `all`                  | `knn`     | Model family to execute. `all` runs KNN, SVM, and RF sequentially.                                                                                         |
-| `--dataset`                | Optional string      | `heart-statlog`, `grid`, `tao-grid`, `all` | `all`     | Target dataset(s). `all` executes both `heart-statlog` and `grid`.                                                                                     |
-| `--output_dir--output-dir` | Optional string/path | Any valid directory path                           | `results` | Destination folder for CSV reports. Defaults to auto-incrementing directories: `results/experiment_results_{N}`. Output folders are created automatically. |
-| `--knn-baseline-dir`       | Optional string/path | Existing directory path                            | `None`    | Path to prior KNN baseline results. Used by SVM and RF to produce `model_comparison.csv` with paired $t$-tests.                                          |
-| `--random-state`           | Optional integer     | Integer $\ge 0$                                  | `42`      | Global pseudo-random seed ensuring deterministic results across SVM, RF, and tie-breaking.                                                                   |
+| Parameter          | Type                  | Valid Values                         | Default    | Purpose / Scope |
+| :----------------- | :-------------------- | :----------------------------------- | :--------- | :-------------- |
+| `--datasets`     | Optional list of strings | `cmc`, `grid`, `heart-statlog` (aliases `tao-grid`, `heart`) | `cmc grid heart-statlog` | Data sets to process (`cluster`, `pca`, `all`). |
+| `--data-root`    | Optional string/path  | Existing directory path              | `data`     | Folder containing one sub-folder per data set. |
+| `--output-dir`   | Optional string/path  | Any valid directory path             | `results`  | Destination folder. The default creates the next free `results/experiment_results_{N}` (as in Work 2); pass an existing folder to reuse it. |
+| `--encoding`     | Optional string       | `ordinal`, `onehot`                  | `ordinal`  | Encoding of ordinal categorical attributes for the numeric algorithms (cmc: 12 columns with `ordinal`, 21 with `onehot`). |
+| `--seeds`        | Optional integer      | Integer $N \ge 1$                    | `10`       | Seeded algorithms (K-Means, K-Means++, K-Prototypes, FCM) run with seeds $0, \dots, N-1$; mean and std are reported (`cluster`, `pca`, `all`). |
 
-### Instance Reduction Parameters (Preprocessing Stage)
+### Clustering Parameters (`cluster` and `all`)
 
-| Parameter                                  | Type            | Valid Values                                                              | Default       | Purpose / Scope                                                                                                        |
-| :----------------------------------------- | :-------------- | :------------------------------------------------------------------------ | :------------ | :--------------------------------------------------------------------------------------------------------------------- |
-| `--reduction-method--instance-reduction` | Optional string | `fcnn3`, `rng2`, `drop3`                                            | `None`      | Instance reduction algorithm applied to training folds before model fitting. If omitted, full training folds are used. |
-| `--reduction-distance--reduction-metric` | Optional string | `euclidean`, `manhattan`, `canberra`, `clark`, `heom`, `ivdm` | `euclidean` | Distance metric used strictly during instance reduction. Decoupled from classifier distance metrics.                   |
+| Parameter                | Type                     | Valid Values                                                | Default        | Purpose / Scope |
+| :----------------------- | :----------------------- | :---------------------------------------------------------- | :------------- | :-------------- |
+| `--algorithms`         | Optional list of strings | `dbscan`, `birch`, `kmeans`, `kmeans++`, `kprototypes`, `fcm` | All six        | Algorithms whose grids are run. |
+| `--quick`              | Flag                     | —                                                           | Off            | Small grids for a fast smoke test. |
+| `--criterion`          | Optional string          | `silhouette`, `davies_bouldin`, `calinski_harabasz`         | `silhouette`   | Internal (label-free) metric used to select each algorithm's best configuration. |
+| `--max-noise-fraction` | Optional float           | Float in $[0, 1]$                                           | `0.3`          | Configurations with more noise (DBSCAN) are not eligible as best. |
+| `--max-clusters`       | Optional integer         | Integer $\ge 2$                                             | `15`           | Configurations with more clusters (e.g. BIRCH without a global step) are not eligible as best. |
+| `--no-plots`           | Flag                     | —                                                           | Off            | Skip the figures. |
+| `--no-scalability`     | Flag                     | —                                                           | Off            | Skip the execution time vs number of observations experiment. |
 
-### KNN Specific Parameters (valid only when `--model knn`)
+### PCA and Isomap Parameters (`pca` and `all`)
 
-| Parameter       | Type                     | Valid Values                                                              | Default                       | Purpose / Scope                                            |
-| :-------------- | :----------------------- | :------------------------------------------------------------------------ | :---------------------------- | :--------------------------------------------------------- |
-| `--k`         | Optional list of ints    | Positive integers ($k \ge 1$)                                           | `3 5 7 9 11 13 15`          | Neighborhood sizes to evaluate.                            |
-| `--distances` | Optional list of strings | `euclidean`, `manhattan`, `canberra`, `clark`, `heom`, `ivdm` | All 6 metrics                 | Distance functions evaluated for KNN query classification. |
-| `--voting`    | Optional list of strings | `majority`, `inverse_distance`                                        | `majority inverse_distance` | Voting rules for neighbor class aggregation.               |
-| `--retention` | Optional list of strings | `nr`, `ar`, `dc`, `og`                                            | `nr ar dc og`               | Dynamic case-base retention policies.                      |
+| Parameter              | Type                     | Valid Values                              | Default      | Purpose / Scope |
+| :--------------------- | :----------------------- | :---------------------------------------- | :----------- | :-------------- |
+| `--variance`         | Optional float           | Float in $(0, 1)$, or integer $k \ge 1$   | `0.9`        | PCA keeps the smallest k reaching this explained variance; a value $\ge 1$ is k itself. |
+| `--isomap-neighbors` | Optional integer         | Integer $\ge 1$, smaller than the number of rows | `10`  | Isomap `n_neighbors` for the figures (a sweep over 5/10/20/40 is also saved). |
+| `--algorithm`        | Optional string          | `kmeans`, `kmeans++`, `kprototypes`       | Best found   | Clustering algorithm for the original and reduced data (`pca` only). |
+| `--param`            | Optional, repeatable     | `key=value`                               | Best found   | Parameters of `--algorithm`, e.g. `--param n_clusters=3` (`pca` only). |
 
-### SVM Specific Parameters (valid only when `--model svm`)
+### Single-Run Parameters (`single`)
 
-| Parameter         | Type                     | Valid Values                               | Default        | Purpose / Scope                                               |
-| :---------------- | :----------------------- | :----------------------------------------- | :------------- | :------------------------------------------------------------ |
-| `--svm-kernels` | Optional list of strings | `linear`, `rbf`, `poly`, `sigmoid` | `linear rbf` | Kernel functions evaluated for Support Vector Classification. |
-| `--svm-c`       | Optional float           | Float $C > 0$                            | `1.0`        | Regularization penalty parameter.                             |
-| `--svm-gamma`   | Optional str or float    | `'scale'`, `'auto'`, or float $> 0$  | `'scale'`    | Kernel coefficient for RBF, poly, and sigmoid kernels.        |
+| Parameter       | Type                 | Valid Values                                                | Default  | Purpose / Scope |
+| :-------------- | :------------------- | :---------------------------------------------------------- | :------- | :-------------- |
+| `--dataset`   | Required string      | `cmc`, `grid`, `heart-statlog` (or aliases)                 | —        | Data set to cluster. |
+| `--algorithm` | Required string      | `dbscan`, `birch`, `kmeans`, `kmeans++`, `kprototypes`, `fcm` | —      | Algorithm to run. |
+| `--param`     | Optional, repeatable | `key=value` (values parsed as Python literals; `None` allowed) | Class defaults | Constructor parameter of the algorithm (see the table below). K-Prototypes' `categorical_features` is filled in automatically. |
 
-### Random Forest Specific Parameters (valid only when `--model rf`)
+### Algorithm Parameters (constructor arguments for `--param`)
 
-| Parameter             | Type                     | Valid Values                        | Default          | Purpose / Scope                                                |
-| :-------------------- | :----------------------- | :---------------------------------- | :--------------- | :------------------------------------------------------------- |
-| `--rf-n-estimators` | Optional list of ints    | Integers $> 0$                    | `100 200`      | Number of decision trees in the ensemble.                      |
-| `--rf-criteria`     | Optional list of strings | `gini`, `entropy`, `log_loss` | `gini entropy` | Impurity split criteria.                                       |
-| `--rf-max-depth`    | Optional integer         | Integer $> 0$, or omitted         | `None`         | Maximum tree depth (defaults to full depth).                   |
-| `--n-jobs`          | Optional integer         | Integer (e.g. `-1`)               | `-1`           | Number of parallel worker threads (`-1` uses all CPU cores). |
+| Algorithm      | Class (`src/iml_project_v3/core/clustering/`) | Parameters and defaults |
+| :------------- | :--------------------------------------------- | :---------------------- |
+| `dbscan`     | `dbscan.py: DBSCANClusterer`                   | `eps=0.5`, `min_samples=5`, `metric="euclidean"`, `algorithm="auto"` (`auto`, `ball_tree`, `kd_tree`, `brute`), `leaf_size=30`, `metric_params=None`, `n_jobs=None` |
+| `birch`      | `birch.py: BIRCHClusterer`                     | `threshold=0.5`, `branching_factor=50`, `n_clusters=3` (or `None`), `compute_labels=True` |
+| `kmeans`     | `kmeans.py: KMeansClusterer`                   | `n_clusters=3`, `init="random"`, `n_init=1`, `max_iter=300`, `metric="sqeuclidean"` (or `manhattan`), `random_state=None` |
+| `kmeans++`   | `kmeans_plus_plus.py: KMeansPlusPlusClusterer` | `n_clusters=3`, `n_init=1`, `max_iter=300`, `metric="sqeuclidean"` (or `manhattan`), `random_state=None` |
+| `kprototypes`| `kprototypes.py: KPrototypesClusterer`         | `n_clusters=3`, `gamma=None` (mean std of the numeric attributes), `n_init=1`, `max_iter=100`, `random_state=None` |
+| `fcm`        | `fuzzy_cmeans.py: FuzzyCMeansClusterer`        | `n_clusters=3`, `m=2.0`, `init="random_memberships"` (or `random_centers`), `max_iter=300`, `tol=1e-5`, `stop_criterion="centers"` (or `memberships`, `objective`), `random_state=None` |
+
+### Parameter Grids (`src/iml_project_v3/experiments/grids.py`)
+
+The grids run by `cluster` and `all` are constants at the top of `grids.py`; edit them and rerun `cluster` to change the hyperparameters explored.
+
+| Algorithm      | Constants and values |
+| :------------- | :------------------- |
+| DBSCAN         | `DBSCAN_METRICS = (euclidean, manhattan, cosine)`, `DBSCAN_MIN_SAMPLES = (3, 5, 10, 20)`, `DBSCAN_EPS_QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9, 0.95)` of the k-distance curve (k = `min_samples`, label-free), `DBSCAN_SEARCH_ALGORITHMS = (auto, ball_tree, kd_tree, brute)` |
+| BIRCH          | `BIRCH_THRESHOLDS = (0.05, 0.1, 0.2, 0.3, 0.5)`, `BIRCH_BRANCHING_FACTORS = (10, 25, 50)`, `BIRCH_N_CLUSTERS = (None, 2, 3, 4, 5, 6, 8)` |
+| K-Means, K-Means++ | `K_RANGE = 2…10`, `KMEANS_METRICS = (sqeuclidean, manhattan)` |
+| K-Prototypes   | `K_RANGE = 2…10`, `KPROTOTYPES_GAMMAS = (None, 0.1, 0.5, 1.0)` |
+| Fuzzy C-Means  | `K_RANGE = 2…10`, `FCM_M_VALUES = (1.5, 2.0, 2.5, 3.0)`, `FCM_INITS = (random_memberships, random_centers)`, `FCM_STOP_CRITERION = centers`, `FCM_TOL = 1e-5`; stopping-rule study at m = 2: `FCM_STOP_CRITERIA = (centers, memberships, objective)` × `FCM_TOLS = (1e-3, 1e-5, 1e-7)` |
 
 > [!NOTE]
-> **Parameter Safety & Mutual Exclusivity:** Specifying arguments from an inactive model family (e.g., passing `--k` with `--model svm` or `--svm-kernels` with `--model knn`) triggers an immediate CLI error informing the user of the invalid option.
+> **Parameter Safety:** Each command accepts only its own options (e.g. `--variance` with `cluster`, or `--algorithms` with `single`, is rejected by the CLI), and every algorithm validates its parameters on construction with a `TypeError` or `ValueError`.
 
 ---
 
@@ -235,126 +271,116 @@ All command-line arguments are introduced with explicit flags (no positional par
 
 Every command below can be copied and executed directly from the root `code/` folder.
 
-### Experiment 1: Baseline Lazy Learning (KNN on Full Training Sets)
+### Experiment 1: Complete Work 3 Pipeline (`all`)
 
-- **Entry point:** `main.py`
+- **Entry point:** `main_v3.py`
 - **Command:**
   ```bash
-  python main.py --model knn --dataset all --k 1 3 5 7 9 --distances euclidean manhattan canberra clark heom ivdm
+  python main_v3.py all
   ```
-- **Output:** Executes 10-fold CV across 6 distance metrics, 5 values of $k$, 2 voting schemes, and 4 retention policies on both `heart-statlog` and `grid`. Automatically creates `results/experiment_results_{N}/` containing `all_experiments_results.csv`, `aggregated_results.csv`, `best_configurations.csv`, and `statistical_comparisons.csv`. Prints top-5 leaderboards and Friedman statistical test tables to the console.
+- **Output:** Runs every clustering grid on cmc, TAO-Grid and Heart-Statlog (7,375 clustering runs, 10 seeds for seeded algorithms), selects the best configuration of each algorithm, runs the scalability experiment, then the PCA/Isomap study. Creates `results/experiment_results_{N}/` with all CSV reports and figures (see Outputs). Takes about 4 minutes on a laptop.
 
-### Experiment 2: Lazy Learning with Fast Condensation (KNN + FCNN3)
+### Experiment 2: Clustering Grids Only (`cluster`)
 
-- **Entry point:** `main.py`
+- **Entry point:** `main_v3.py`
 - **Command:**
   ```bash
-  python main.py --model knn --dataset heart-statlog --k 1 3 5 --distances euclidean --reduction-method fcnn3 --reduction-distance manhattan
+  python main_v3.py cluster --datasets cmc heart-statlog --algorithms kmeans kmeans++ kprototypes fcm
   ```
-- **Output:** Evaluates FCNN3 condensation on `heart-statlog`. Employs Manhattan distance to build Voronoi enemy graphs during training fold condensation, and evaluates Euclidean 1/3/5-NN on the condensed case base. Saves CSV reports with storage retention ratios and inference latencies.
+- **Output:** Runs the grids of the selected algorithms (tasks 4–7) on the selected data sets, prints each algorithm's best configuration (silhouette, DBI, ARI, purity, time) and writes the clustering tables, analysis tables and figures.
 
-### Experiment 3: Support Vector Machines (SVM) with Baseline Comparison
+### Experiment 3: DBSCAN and BIRCH with a Different Selection Criterion
 
-- **Entry point:** `main.py`
+- **Entry point:** `main_v3.py`
 - **Command:**
   ```bash
-  python main.py --model svm --dataset all --svm-kernels linear rbf poly --knn-baseline-dir results/experiment_results_1
+  python main_v3.py cluster --algorithms dbscan birch --criterion davies_bouldin --max-noise-fraction 0.2
   ```
-- **Output:** Executes 10-fold CV for Linear, RBF, and Polynomial SVMs on both datasets. Computes classification accuracy, macro F1, and training/inference timing. Compares fold-by-fold results against the prior KNN baseline specified in `--knn-baseline-dir` and generates `model_comparison.csv` with paired two-tailed Student's $t$-tests ($df=9$).
+- **Output:** Runs the DBSCAN (metric × `min_samples` × `eps` × search algorithm) and BIRCH (threshold × branching factor × `n_clusters`) grids (tasks 2–3), choosing the best configurations by Davies–Bouldin with at most 20 % noise. `analysis/dbscan_search_algorithm_effect.csv` shows that the search algorithm changes only the run time.
 
-### Experiment 4: SVM with Graph-Based Neighborhood Editing (SVM + RNG2)
+### Experiment 4: PCA and Isomap Study (`pca`)
 
-- **Entry point:** `main.py`
+- **Entry point:** `main_v3.py`
 - **Command:**
   ```bash
-  python main.py --model svm --dataset heart-statlog --svm-kernels linear rbf --reduction-method rng2 --reduction-distance euclidean
+  python main_v3.py pca --datasets cmc --algorithm kprototypes --param n_clusters=3 --param gamma=0.5 --variance 4
   ```
-- **Output:** Prunes borderline and noisy training instances using 2nd-order Relative Neighbourhood Graph editing before training SVM classifiers. Records retention ratios and evaluates boundary classification performance.
+- **Output:** Prints PCA steps 3–7 to the console (mean vector, covariance matrix, unsorted and sorted eigenvalues/eigenvectors, projection matrix, transformed rows), keeps k = 4 components, reports the reconstruction error, clusters the original and the reduced data with K-Prototypes over 10 seeds (quality, time, stability, agreement), and draws the PCA vs Isomap figures.
 
-### Experiment 5: Random Forest with Baseline Comparison
+### Experiment 5: One Configuration (`single`)
 
-- **Entry point:** `main.py`
+- **Entry point:** `main_v3.py`
+- **Commands:**
+  ```bash
+  python main_v3.py single --dataset grid --algorithm dbscan --param eps=0.03 --param min_samples=5 --param metric=manhattan --param algorithm=kd_tree
+  python main_v3.py single --dataset heart-statlog --algorithm fcm --param n_clusters=2 --param m=1.5 --param random_state=3
+  ```
+- **Output:** Fits one configuration, prints every metric, the number of clusters and noise, the execution time and the confusion matrix, and saves a scatter plot of the clusters on the first two principal components under `<output-dir>/<dataset>/single/`.
+
+### Experiment 6: Quick Smoke Test
+
+- **Entry point:** `main_v3.py`
 - **Command:**
   ```bash
-  python main.py --model rf --dataset all --rf-n-estimators 100 200 --rf-criteria gini entropy --knn-baseline-dir results/experiment_results_1
+  python main_v3.py all --quick --seeds 2
   ```
-- **Output:** Evaluates Random Forest ensembles across tree counts and impurity criteria. Produces fold-level and aggregated metrics, ranking reports, and statistical comparison against the KNN baseline.
-
-### Experiment 6: Random Forest with Decremental Noise Filtering & Reduction (RF + DROP3)
-
-- **Entry point:** `main.py`
-- **Command:**
-  ```bash
-  python main.py --model rf --dataset heart-statlog --rf-n-estimators 100 --reduction-method drop3 --reduction-distance euclidean
-  ```
-- **Output:** Runs DROP3 two-stage reduction (ENN noise filtering + associate-based decremental pruning) on each training fold prior to fitting Random Forests. Demonstrates the impact of instance reduction on tree depth and training speed.
-
-### Experiment 7: Comprehensive Multi-Model Pipeline (`--model all`)
-
-- **Entry point:** `main.py`
-- **Command:**
-  ```bash
-  python main.py --model all --dataset all
-  ```
-- **Output:** Runs KNN, SVM, and Random Forest across both datasets in a single execution. Exports combined multi-model leaderboards, efficiency comparisons, and omnibus Friedman ranking tests.
+- **Output:** Runs reduced grids with 2 seeds on every data set (well under a minute), producing the same file structure as Experiment 1.
 
 ---
 
 ## Outputs
 
-Each execution automatically writes timestamped and versioned CSV artifacts into `results/experiment_results_{N}/` (or the folder passed via `--output-dir`). Pre-creating the output directory is not required.
+Each execution automatically writes versioned CSV and PNG artifacts into `results/experiment_results_{N}/` (or the folder passed via `--output-dir`), using the same folder convention and file names as Work 2. Pre-creating the output directory is not required.
 
 ### Generated Files and Structure
 
-| Output Artifact                 | Expected Location                   | Description and Contents                                                                                                                                                                                                     |
-| :------------------------------ | :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `all_experiments_results.csv` | `results/experiment_results_{N}/` | Raw fold-by-fold results across all 10 folds containing individual accuracy, macro precision, macro recall, macro F1, balanced accuracy, fit time, inference latency, and retention ratio.                                   |
-| `aggregated_results.csv`      | `results/experiment_results_{N}/` | Mean and standard deviation computed across the 10 folds for each metric, grouped by hyperparameter configuration and instance reduction method.                                                                             |
-| `best_configurations.csv`     | `results/experiment_results_{N}/` | Top-performing configurations ranked by accuracy, efficiency (latency in milliseconds), and case-base retention ratio.                                                                                                       |
-| `statistical_comparisons.csv` | `results/experiment_results_{N}/` | Within-family statistical hypothesis tests: paired two-tailed Student's $t$-tests across kernels, metrics, voting, retention, or reduction methods.                                                                        |
-| `model_comparison.csv`        | `results/experiment_results_{N}/` | Paired Student's $t$-test comparing the best eager configuration (SVM or RF) directly against the best KNN baseline configuration on identical cross-validation folds (generated when `--knn-baseline-dir` is provided). |
+| Output Artifact | Expected Location | Description and Contents |
+| :-------------- | :---------------- | :----------------------- |
+| `all_experiments_results.csv` | `results/experiment_results_{N}/` and `<dataset>/clustering/` | One row per algorithm, configuration and seed: parameters, ARI, purity, F-measure, DBI, silhouette, Calinski–Harabasz, number of clusters, noise, execution time and algorithm-specific values (SSE, cost, FCM validity indices). |
+| `aggregated_results.csv` | `results/experiment_results_{N}/` and `<dataset>/clustering/` | Mean and population std (`ddof=0`) over seeds for each configuration. |
+| `best_configurations.csv` / `.json` | `results/experiment_results_{N}/` and `<dataset>/clustering/` | Best configuration of each algorithm per data set, chosen by the internal criterion only (exact ties broken by configuration name). |
+| `scalability_results.csv` | `results/experiment_results_{N}/` and `<dataset>/clustering/` | Execution time of each best configuration on 25/50/75/100 % of the rows. |
+| `analysis/parameter_influence.csv` | `<dataset>/clustering/` | Spread of silhouette, ARI and time over each parameter's values. |
+| `analysis/dbscan_search_algorithm_effect.csv` | `<dataset>/clustering/` | Time per DBSCAN metric and search algorithm, and whether the partitions are identical. |
+| `analysis/fcm_stopping_study.csv` | `<dataset>/clustering/` | Iterations, time, objective and quality per FCM stopping criterion and tolerance. |
+| `plots/*.png` | `<dataset>/clustering/` | K/C selection curves (silhouette, DBI, ARI, time), elbow/cost curves, FCM validity indices, DBSCAN k-distance and eps sweeps, BIRCH threshold sweeps, algorithm comparisons, confusion matrices of the best configurations, run time vs number of observations. |
+| `pca_report.txt` | `<dataset>/dimensionality/` | PCA steps 3–7: mean vector, covariance matrix, eigenvalues and eigenvectors (unsorted and sorted), chosen k, projection matrix, first transformed rows. |
+| `clustering_original_vs_pca.csv` | `<dataset>/dimensionality/` | Clustering quality, execution time, stability across seeds and agreement, original vs PCA-reduced data. |
+| `isomap_neighbors_sweep.csv` | `<dataset>/dimensionality/` | Isomap reconstruction error, time and warnings for 5/10/20/40 neighbours. |
+| `*.png`, `summary.json` | `<dataset>/dimensionality/` | Original data (step 2), PCA subspace (step 8), scree and reconstruction-error plots, PCA vs Isomap panels (classes, clusters on original data, clusters on reduced data), and a JSON summary of the study. |
+| `single/*.png` | `<dataset>/single/` | Figures of `single` runs. |
 
 ### Console Output
 
-In addition to exported CSV files, each run prints formatted tables directly to standard output:
+In addition to the exported files, each run prints directly to standard output:
 
-- **Configuration Breakdown:** Number of configurations, total evaluations across 10 folds, and active reduction method.
-- **Progress & Timing:** Execution duration per fold and cumulative pipeline runtime in seconds.
-- **Descriptive Leaderboards:** Top 5 configurations ranked by pooled accuracy, inference efficiency (ms/query), and storage retention ratio (%).
-- **Multi-Dataset Hypothesis Testing:** When multiple datasets are evaluated, prints Friedman omnibus test statistics ($\chi_F^2$), Iman-Davenport $F_F$ statistics with $p$-values, average model ranks, and Nemenyi Critical Differences ($\alpha = 0.05$).
+- **Output Folder:** the `results/experiment_results_{N}` folder created for the run.
+- **Data Set Summary:** rows, numeric and categorical attributes, classes, encoded columns and imputed values.
+- **Progress & Timing:** number of configurations × seeds and run time per algorithm.
+- **Best Configurations:** for each algorithm, the selected configuration with its mean number of clusters, silhouette, Davies–Bouldin, ARI, purity and execution time.
+- **PCA Report:** mean vector, covariance matrix, eigenvalues and eigenvectors before and after sorting, chosen k, projection matrix, original and transformed rows, and the reconstruction error.
+- **Original vs Reduced Clustering:** silhouette, ARI, execution time, stability and agreement for the original and PCA-reduced data.
 
 ---
 
 ## Running Unit Tests
 
-The project includes an automated test suite with 52 unit tests verifying data pipeline isolation, distance calculations, eager models, lazy learners, and instance reduction algorithms.
+The project includes an automated test suite with 287 Work 3 unit tests verifying the clustering algorithms (hand-calculated updates, monotone objectives, seeding probabilities), PCA (against scikit-learn), Isomap, evaluation metrics, preprocessing, the experiment pipeline, plots and the command-line interface.
 
-To run all unit tests from the root `code/` folder:
+To run all Work 3 unit tests from the root `code/` folder:
 
 ```bash
-python -m unittest discover -s tests -t .
+python -m unittest discover -s tests/v3 -t .
 ```
 
-To run a specific test suite (e.g., instance reduction tests):
+To run a specific test suite (e.g., K-Prototypes tests):
 
 ```bash
-python -m unittest tests/test_instance_reduction.py
-```
-
-To verify code quality and style using Ruff:
-
-```bash
-ruff check src tests main.py
-```
-
-To run a specific test suite (e.g., instance reduction tests):
-
-```bash
-python -m unittest tests/test_instance_reduction.py
+python -m unittest tests.v3.core.test_kprototypes
 ```
 
 To verify code quality and style using Ruff:
 
 ```bash
-ruff check src tests main.py
+ruff check src/iml_project_v3 tests/v3 main_v3.py
 ```
