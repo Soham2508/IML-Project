@@ -209,10 +209,6 @@ src/iml_project_v3/
     └── dimensionality.py            # PCA/Isomap analysis and clustering on reduced data
 ```
 
-`*_HANDOVER.md` files next to the modules record the implementation
-decisions behind each algorithm (written before this layout; module paths in
-them may be older).
-
 ---
 
 ## Tests
