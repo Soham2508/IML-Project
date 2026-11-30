@@ -1,7 +1,7 @@
 """K-Means++ (improved K-Means, assignment task 5) implemented from scratch in pure Python.
 
 K-Means++ addresses issue (ii) of the assignment, the definition of the initial
-centroids. Plain K-Means (Forgy seeding) can start with several centroids in
+centroids. Plain K-Means (random data points as seeds) can start with several centroids in
 the same natural group and converge to a poor local optimum. K-Means++
 spreads the seeds out (Arthur & Vassilvitskii, 2007):
 
@@ -82,15 +82,10 @@ def kmeanspp_seeder(
     """Choose ``n_clusters`` initial centroids from ``points`` by D^2 sampling.
 
     ``distance`` is the metric's own cost (squared Euclidean or L1), so the
-    weights are D(x)^2 for K-Means and D(x) for K-Medians. ``distinct_points``
-    is part of the ``Seeder`` signature and is not needed here: duplicates of
-    a chosen point get weight 0 automatically.
+    weights are D(x)^2 for K-Means and D(x) for K-Medians. Callers check that
+    ``distinct_points`` holds at least K rows; duplicates of a chosen point get
+    weight 0, so the K seeds are always distinct.
     """
-    if len(distinct_points) < n_clusters:
-        raise ValueError(
-            f"n_clusters={n_clusters} but X has only {len(distinct_points)} "
-            "distinct rows; K-Means++ needs K distinct points."
-        )
     first = points[rng.randrange(len(points))]
     centroids: list[Point] = [list(first)]
     closest = [distance(point, first) for point in points]
@@ -107,8 +102,10 @@ def kmeanspp_seeder(
             chosen = i
             if cumulative > threshold:
                 break
-        if chosen < 0:  # pragma: no cover - impossible with >= K distinct rows
-            raise RuntimeError("All points coincide with the chosen centroids.")
+        if chosen < 0:
+            raise ValueError(
+                f"n_clusters={n_clusters} but X has only {len(distinct_points)} distinct rows."
+            )
         centroid = list(points[chosen])
         centroids.append(centroid)
         for i, point in enumerate(points):

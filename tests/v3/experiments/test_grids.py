@@ -1,26 +1,14 @@
 from __future__ import annotations
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from iml_project_v3.core.clustering.dbscan import compatible_algorithms
-from iml_project_v3.experiments.grids import ALGORITHMS, default_grid
-from iml_project_v3.experiments.runner import build_clusterer
-from iml_project_v3.utils.preprocessing import prepare_dataset
-from tests.v3.fixtures import write_toy_dataset
+from iml_project_v3.core.clustering.registry import ALGORITHMS, build_clusterer
+from iml_project_v3.experiments.grids import default_grid
+from tests.v3.fixtures import ToyDatasetTestCase
 
 
-class GridTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory()
-        root = write_toy_dataset(Path(cls._tmp.name))
-        cls.dataset = prepare_dataset("toy", str(root))
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tmp.cleanup()
+class GridTests(ToyDatasetTestCase):
 
     def test_every_config_builds_a_clusterer(self) -> None:
         for algorithm in ALGORITHMS:
@@ -49,7 +37,11 @@ class GridTests(unittest.TestCase):
         self.assertEqual(ks, set(range(2, 11)))
         for params in default_grid("kprototypes", self.dataset):
             self.assertEqual(params["categorical_features"], self.dataset.categorical_indices)
-        self.assertEqual({p["m"] for p in default_grid("fcm", self.dataset)}, {1.5, 2.0, 2.5, 3.0})
+        fcm = default_grid("fcm", self.dataset)
+        self.assertEqual({p["m"] for p in fcm}, {1.5, 2.0, 2.5, 3.0})
+        self.assertEqual({p["stop_criterion"] for p in fcm}, {"centers", "memberships", "objective"})
+        self.assertEqual({p["tol"] for p in fcm}, {1e-3, 1e-5, 1e-7})
+        self.assertEqual(len(fcm), len({tuple(sorted(p.items())) for p in fcm}))
         birch = default_grid("birch", self.dataset)
         self.assertIn(None, {p["n_clusters"] for p in birch})
         self.assertGreater(len({p["threshold"] for p in birch}), 1)

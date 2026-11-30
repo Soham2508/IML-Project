@@ -18,7 +18,7 @@ from iml_project_v3.core.clustering.fuzzy_cmeans import (
     update_memberships,
     validity_indices,
 )
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
 
 CENTERS = np.array([[0.0, 0.0], [10.0, 10.0], [-10.0, 10.0]])
 

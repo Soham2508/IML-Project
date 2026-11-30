@@ -7,7 +7,7 @@ import numpy as np
 from sklearn.datasets import make_blobs
 
 from iml_project_v3.core.clustering.birch import BIRCHClusterer
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
 
 
 def _three_blobs() -> np.ndarray:

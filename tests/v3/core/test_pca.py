@@ -123,7 +123,9 @@ class PCATests(unittest.TestCase):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        self.assertLessEqual(imported, {"__future__", "time", "collections", "typing", "numpy"})
+        self.assertLessEqual(
+            imported, {"__future__", "time", "collections", "typing", "numpy", "iml_project_v3"}
+        )
 
 
 if __name__ == "__main__":

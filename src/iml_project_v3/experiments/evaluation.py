@@ -30,6 +30,7 @@ Conventions (also stored in ``EvaluationResult.metadata["conventions"]``)
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
 import numpy as np
@@ -41,9 +42,9 @@ from sklearn.metrics import (
     silhouette_score,
 )
 
-from iml_project_v3.core.contracts import EvaluationResult
-
-NOISE_LABEL = -1
+from iml_project_v3.utils.contracts import NOISE_LABEL, EvaluationResult
+from iml_project_v3.utils.statistics import nan_mean_std
+from iml_project_v3.utils.validation import as_feature_matrix
 
 # Metric keys returned by ``evaluate`` (fixed order, always present).
 EXTERNAL_KEYS = (
@@ -108,7 +109,7 @@ class ClusteringEvaluator:
             the conventions, the noise count and (if ``labels_true`` is given)
             the confusion matrix as JSON-friendly lists.
         """
-        X_arr = _as_feature_matrix(X)
+        X_arr = as_feature_matrix(X, copy=False)
         pred = _as_label_vector(labels_pred, "labels_pred")
         n_samples = X_arr.shape[0]
         _check_same_length(n_samples, pred, "labels_pred", "X rows")
@@ -231,7 +232,7 @@ class ClusteringEvaluator:
         Noise points (``-1``) are removed first. Returns NaN when fewer than two
         non-noise clusters remain or the score is otherwise undefined.
         """
-        X_arr = _as_feature_matrix(X)
+        X_arr = as_feature_matrix(X, copy=False)
         pred = _as_label_vector(labels_pred, "labels_pred")
         _check_same_length(X_arr.shape[0], pred, "labels_pred", "X rows")
         noise = _noise_mask(pred)
@@ -328,7 +329,7 @@ class ClusteringEvaluator:
                 for res in results
                 if key in res.metrics
             ]
-            mean, std, valid = _nan_mean_std(values)
+            mean, std, valid = nan_mean_std(values)
             metrics[f"{key}_mean"] = mean
             metrics[f"{key}_std"] = std
             n_valid[key] = valid
@@ -351,7 +352,7 @@ class ClusteringEvaluator:
             if "execution_time_seconds" in res.metadata
         ]
         if times:
-            mean, std, valid = _nan_mean_std(times)
+            mean, std, valid = nan_mean_std(times)
             metrics["execution_time_seconds_mean"] = mean
             metrics["execution_time_seconds_std"] = std
             metadata["n_valid_runs_per_metric"]["execution_time_seconds"] = valid
@@ -390,33 +391,6 @@ class ClusteringEvaluator:
 # ---------------------------------------------------------------------- #
 # Module-level helpers (private)
 # ---------------------------------------------------------------------- #
-def _as_feature_matrix(X: Any) -> np.ndarray:
-    if X is None:
-        raise TypeError("X must be a 2-D numeric array, got None")
-    try:
-        raw = np.asarray(X)
-    except Exception as exc:  # pragma: no cover - exotic inputs
-        raise TypeError(f"X could not be converted to an array: {exc}") from exc
-    if np.iscomplexobj(raw):
-        raise TypeError("X must contain real numeric values, got complex values")
-    if raw.ndim != 2:
-        raise ValueError(
-            f"X must be 2-D (n_samples, n_features), got shape {raw.shape}"
-        )
-    if raw.shape[0] == 0 or raw.shape[1] == 0:
-        raise ValueError(f"X must be non-empty, got shape {raw.shape}")
-    if raw.dtype.kind not in "biuf":
-        try:
-            arr = np.asarray(raw, dtype=np.float64)
-        except (TypeError, ValueError) as exc:
-            raise TypeError(f"X must be numeric, got dtype {raw.dtype}") from exc
-    else:
-        arr = np.asarray(raw, dtype=np.float64)
-    if not np.isfinite(arr.sum()) and not np.all(np.isfinite(arr)):
-        raise ValueError("X contains NaN or infinite values")
-    return arr
-
-
 def _as_label_vector(labels: Any, name: str) -> np.ndarray:
     if labels is None:
         raise TypeError(f"{name} must be an array, got None")
@@ -493,6 +467,14 @@ def _noise_mask(labels: np.ndarray) -> np.ndarray:
     return np.zeros(labels.shape[0], dtype=bool)
 
 
+def mean_pairwise_ari(labelings: list[npt.NDArray[Any]]) -> float:
+    """Stability of repeated runs: mean ARI over all pairs of labelings (NaN if fewer than 2)."""
+    pairs = list(itertools.combinations(labelings, 2))
+    if not pairs:
+        return float("nan")
+    return float(np.mean([adjusted_rand_score(a, b) for a, b in pairs]))
+
+
 def _contingency(
     true: np.ndarray, pred: np.ndarray
 ) -> tuple[np.ndarray, list[Any], list[Any]]:
@@ -565,11 +547,3 @@ def _to_float(value: Any, key: str) -> float:
         return float(value)
     except (TypeError, ValueError) as exc:
         raise TypeError(f"metric '{key}' has non-numeric value {value!r}") from exc
-
-
-def _nan_mean_std(values: list[float]) -> tuple[float, float, int]:
-    arr = np.asarray(values, dtype=np.float64)
-    valid = arr[~np.isnan(arr)]
-    if valid.size == 0:
-        return float("nan"), float("nan"), 0
-    return float(valid.mean()), float(valid.std(ddof=0)), int(valid.size)

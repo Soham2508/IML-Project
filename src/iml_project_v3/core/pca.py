@@ -36,22 +36,11 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
-from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 
-
-def _validate_matrix(X: Any) -> npt.NDArray[np.float64]:
-    try:
-        X_arr = np.array(X, dtype=np.float64, copy=True)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"X must be a numeric 2-D array: {exc}") from exc
-    if X_arr.ndim != 2 or X_arr.shape[0] == 0 or X_arr.shape[1] == 0:
-        raise ValueError(f"X must be a non-empty 2-D array, got shape {X_arr.shape}.")
-    if not np.all(np.isfinite(X_arr)):
-        raise ValueError("X contains NaN or infinite values.")
-    return X_arr
+from iml_project_v3.utils.validation import as_feature_matrix, check_int
 
 
 class PCA:
@@ -79,7 +68,7 @@ class PCA:
             raise RuntimeError("PCA is not fitted; call fit() first.")
 
     def fit(self, X: npt.ArrayLike) -> PCA:
-        X_arr = _validate_matrix(X)
+        X_arr = as_feature_matrix(X)
         n, d = X_arr.shape
         if n < 2:
             raise ValueError("PCA needs at least 2 samples to estimate a covariance matrix.")
@@ -122,9 +111,7 @@ class PCA:
 
     def transform(self, X: npt.ArrayLike) -> npt.NDArray[np.float64]:
         self._check_fitted()
-        X_arr = _validate_matrix(X)
-        if X_arr.shape[1] != self.n_features_:
-            raise ValueError(f"X has {X_arr.shape[1]} features, PCA was fitted on {self.n_features_}.")
+        X_arr = as_feature_matrix(X, exact_cols=self.n_features_)
         return (X_arr - self.mean_) @ self.projection_matrix_
 
     def fit_transform(self, X: npt.ArrayLike) -> npt.NDArray[np.float64]:
@@ -132,15 +119,30 @@ class PCA:
 
     def inverse_transform(self, Z: npt.ArrayLike) -> npt.NDArray[np.float64]:
         self._check_fitted()
-        Z_arr = _validate_matrix(Z)
-        if Z_arr.shape[1] != self.n_components_:
-            raise ValueError(f"Z has {Z_arr.shape[1]} columns, expected {self.n_components_}.")
+        Z_arr = as_feature_matrix(Z, "Z", exact_cols=self.n_components_)
         return Z_arr @ self.projection_matrix_.T + self.mean_
 
     def reconstruction_error(self, X: npt.ArrayLike) -> float:
         """Mean squared error between ``X`` and its reconstruction from k components."""
-        X_arr = _validate_matrix(X)
+        X_arr = as_feature_matrix(X)
         return float(np.mean((X_arr - self.inverse_transform(self.transform(X_arr))) ** 2))
+
+    def project(self, X: npt.ArrayLike, n_components: int) -> npt.NDArray[np.float64]:
+        """``X`` on the first ``n_components`` principal components (any k, e.g. 2 for plots)."""
+        self._check_fitted()
+        k = check_int("n_components", n_components, min_value=1, max_value=self.n_features_)
+        X_arr = as_feature_matrix(X, exact_cols=self.n_features_)
+        return (X_arr - self.mean_) @ self.eigenvectors_[:, :k]
+
+    def reconstruction_error_curve(self, X: npt.ArrayLike) -> list[float]:
+        """Reconstruction MSE of ``X`` with k = 1, ..., n_features components."""
+        self._check_fitted()
+        centered = as_feature_matrix(X, exact_cols=self.n_features_) - self.mean_
+        errors = []
+        for k in range(1, self.n_features_ + 1):
+            W = self.eigenvectors_[:, :k]
+            errors.append(float(np.mean((centered - centered @ W @ W.T) ** 2)))
+        return errors
 
     def report(
         self,

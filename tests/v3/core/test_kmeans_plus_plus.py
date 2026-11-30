@@ -22,7 +22,7 @@ from iml_project_v3.core.clustering.kmeans_plus_plus import (
     elbow_curve,
     kmeanspp_seeder,
 )
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
 
 CENTERS = np.array([[0.0, 0.0], [10.0, 10.0], [-10.0, 10.0]])
 

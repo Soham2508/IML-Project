@@ -1,1 +1,1 @@
-"""ARFF reading, dataset preprocessing and plotting."""
+"""Shared infrastructure: result contracts, validation, statistics, data loading, plotting, paths."""

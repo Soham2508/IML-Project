@@ -34,7 +34,8 @@ Distances and centroid updates
 
 Algorithm details
 -----------------
-* Initialisation (``init="random"``): Forgy, K *distinct* data rows chosen at
+* Initialisation (``init="random"``): MacQueen's second method (Celebi et al.,
+  2013), often attributed to Forgy: K *distinct* data rows chosen at
   random with ``random.Random(seed)``. Distinct rows prevent two identical
   starting centroids when the data contain duplicates (e.g. CMC). ``init`` can
   also be an explicit ``(n_clusters, n_features)`` array of starting
@@ -87,6 +88,11 @@ MacQueen, J. (1967). Some methods for classification and analysis of
 multivariate observations. In Proceedings of the Fifth Berkeley Symposium on
 Mathematical Statistics and Probability, Vol. 1, pp. 281-297.
 
+Celebi, M. E., Kingravi, H. A., & Vela, P. A. (2013). A comparative study of
+efficient initialization methods for the k-means clustering algorithm. Expert
+Systems with Applications, 40(1), 200-210. (Forgy's method proper assigns points
+to random clusters; random data points as centres is MacQueen's second method.)
+
 Forgy, E. W. (1965). Cluster analysis of multivariate data: efficiency versus
 interpretability of classifications. Biometrics, 21, 768-769.
 
@@ -112,7 +118,18 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.core.contracts import ClusterResult
+from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
+from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.utils.statistics import summarize_per_seed
+from iml_project_v3.utils.validation import (
+    as_feature_matrix,
+    check_choice,
+    check_initial_centers,
+    check_int,
+    check_int_sequence,
+    check_random_state,
+    resolve_seed,
+)
 
 Point = list[float]
 
@@ -129,84 +146,6 @@ ALGORITHM_NAMES: dict[str, str] = {
     "sqeuclidean": "KMeans",
     "manhattan": "KMeans-manhattan",
 }
-
-
-# ---------------------------------------------------------------------------
-# Boundary validation (NumPy only converts and checks the input array)
-# ---------------------------------------------------------------------------
-
-
-def _validate_feature_matrix(X: Any) -> npt.NDArray[np.float64]:
-    """Return a validated C-contiguous float64 copy of ``X``; caller is never mutated.
-
-    Same checks and messages as the DBSCAN/BIRCH wrappers, kept local so this
-    module never imports scikit-learn. Raises ``TypeError`` if ``X`` is not
-    real numeric and ``ValueError`` if it is not a non-empty 2-D array of
-    finite values.
-    """
-    if X is None:
-        raise TypeError("X must be a 2-D numeric array, got None.")
-    try:
-        raw = np.asarray(X)
-        if np.iscomplexobj(raw):
-            raise TypeError("X must contain real numeric values, got complex values.")
-        X_valid = np.array(raw, dtype=np.float64, copy=True, order="C")
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"X must be convertible to a float64 array: {exc}") from exc
-    if X_valid.ndim != 2:
-        raise ValueError(
-            f"X must be 2-D (n_samples, n_features), got {X_valid.ndim}-D "
-            f"with shape {X_valid.shape}."
-        )
-    if X_valid.shape[0] == 0 or X_valid.shape[1] == 0:
-        raise ValueError(f"X must be non-empty, got shape {X_valid.shape}.")
-    if not np.isfinite(X_valid.sum()) and not np.all(np.isfinite(X_valid)):
-        raise ValueError(
-            "X contains NaN or infinite values; impute or drop them first."
-        )
-    return X_valid
-
-
-def _check_int(name: str, value: Any, minimum: int) -> int:
-    """Return ``value`` as a plain int; reject bools, non-integers and values < minimum."""
-    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
-        raise TypeError(f"{name} must be an int, got {type(value).__name__}.")
-    if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}, got {value}.")
-    return int(value)
-
-
-def _validate_init(init: Any, n_clusters: int) -> str | list[Point]:
-    """Return ``"random"`` or the explicit centroids as a list of lists of floats."""
-    if isinstance(init, str):
-        if init not in VALID_INITS:
-            raise ValueError(
-                f"init must be one of {VALID_INITS} or an array of shape "
-                f"(n_clusters, n_features), got {init!r}."
-            )
-        return init
-    if init is None:
-        raise TypeError("init must be 'random' or an array of centroids, got None.")
-    try:
-        raw = np.asarray(init)
-        if np.iscomplexobj(raw):
-            raise TypeError(
-                "init must contain real numeric values, got complex values."
-            )
-        centroids = np.array(raw, dtype=np.float64, copy=True)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"init must be convertible to a float64 array: {exc}") from exc
-    if centroids.ndim != 2 or centroids.shape[1] == 0:
-        raise ValueError(
-            f"init must have shape (n_clusters, n_features), got {centroids.shape}."
-        )
-    if centroids.shape[0] != n_clusters:
-        raise ValueError(
-            f"init has {centroids.shape[0]} centroids but n_clusters={n_clusters}."
-        )
-    if not np.all(np.isfinite(centroids)):
-        raise ValueError("init contains NaN or infinite values.")
-    return centroids.tolist()
 
 
 # ---------------------------------------------------------------------------
@@ -252,13 +191,6 @@ CENTROID_FUNCTIONS: dict[str, Callable[[list[Point]], Point]] = {
 }
 
 
-def _forgy_init(
-    distinct_points: list[tuple[float, ...]], n_clusters: int, rng: random.Random
-) -> list[Point]:
-    """Forgy initialisation: K distinct data rows drawn without replacement."""
-    return [list(point) for point in rng.sample(distinct_points, n_clusters)]
-
-
 DistanceFn = Callable[[Sequence[float], Sequence[float]], float]
 # (points, distinct_points, n_clusters, rng, distance) -> initial centroids
 Seeder = Callable[
@@ -266,15 +198,26 @@ Seeder = Callable[
 ]
 
 
-def forgy_seeder(
+def random_points_seeder(
     points: list[Point],
     distinct_points: list[tuple[float, ...]],
     n_clusters: int,
     rng: random.Random,
     distance: DistanceFn,
 ) -> list[Point]:
-    """``Seeder`` adapter around ``_forgy_init``."""
-    return _forgy_init(distinct_points, n_clusters, rng)
+    """``Seeder``: K distinct data rows drawn without replacement (MacQueen's second method)."""
+    return [list(point) for point in rng.sample(distinct_points, n_clusters)]
+
+
+def _distinct_points(points: list[Point], n_clusters: int) -> list[tuple[float, ...]]:
+    """Distinct rows of ``points`` (first-seen order); at least ``n_clusters`` are required."""
+    distinct = list(dict.fromkeys(tuple(point) for point in points))
+    if len(distinct) < n_clusters:
+        raise ValueError(
+            f"n_clusters={n_clusters} but X has only {len(distinct)} "
+            "distinct rows; random initialisation needs K distinct points."
+        )
+    return distinct
 
 
 def _assign_sqeuclidean(
@@ -576,12 +519,14 @@ def _lloyd(
 # ---------------------------------------------------------------------------
 
 
-class KMeansClusterer:
+class KMeansClusterer(BaseClusterer):
     """K-Means (Lloyd's algorithm) in pure Python, producing a ``ClusterResult``."""
 
+    _fitted_attributes = ("labels_", "cluster_centers_", "inertia_", "n_iter_")
+
     # Overridden by K-Means++, which differs only in how the centroids are seeded.
-    _seeder = staticmethod(forgy_seeder)
-    _init_method_label: str = "random (Forgy, distinct rows)"
+    _seeder = staticmethod(random_points_seeder)
+    _init_method_label: str = "random data points (MacQueen's second method, distinct rows)"
     _algorithm_names: dict[str, str] = ALGORITHM_NAMES
 
     def __init__(
@@ -593,27 +538,14 @@ class KMeansClusterer:
         metric: str = "sqeuclidean",
         random_state: int | None = None,
     ) -> None:
-        self.n_clusters = _check_int("n_clusters", n_clusters, 1)
-        self.init = _validate_init(init, self.n_clusters)
-        self.n_init = _check_int("n_init", n_init, 1)
-        self.max_iter = _check_int("max_iter", max_iter, 1)
-
-        if not isinstance(metric, str):
-            raise TypeError(f"metric must be a string, got {type(metric).__name__}.")
-        if metric not in VALID_METRICS:
-            raise ValueError(f"metric must be one of {VALID_METRICS}, got {metric!r}.")
-        self.metric = metric
-
-        self.random_state = (
-            None if random_state is None else _check_int("random_state", random_state, 0)
-        )
-
-        # "Not fitted yet" markers: fit() fills them, get_result() checks _result.
-        self._result: ClusterResult | None = None
-        self.labels_: npt.NDArray[np.int64] | None = None
-        self.cluster_centers_: npt.NDArray[np.float64] | None = None
-        self.inertia_: float | None = None
-        self.n_iter_: int | None = None
+        self.n_clusters = check_int("n_clusters", n_clusters, min_value=1)
+        explicit = check_initial_centers(init, self.n_clusters, VALID_INITS)
+        self.init: str | list[Point] = explicit if isinstance(explicit, str) else explicit.tolist()
+        self.n_init = check_int("n_init", n_init, min_value=1)
+        self.max_iter = check_int("max_iter", max_iter, min_value=1)
+        self.metric = check_choice("metric", metric, VALID_METRICS)
+        self.random_state = check_random_state(random_state)
+        self._reset_fit_state()
 
     def get_params(self) -> dict[str, Any]:
         """Return the constructor parameters as a plain dict."""
@@ -633,12 +565,8 @@ class KMeansClusterer:
         to lists, initialisation and all ``n_init`` runs); input validation and
         the packaging of the result are excluded.
         """
-        self._result = None
-        self.labels_ = None
-        self.cluster_centers_ = None
-        self.inertia_ = None
-        self.n_iter_ = None
-        X_valid = _validate_feature_matrix(X)
+        self._reset_fit_state()
+        X_valid = as_feature_matrix(X)
         n_samples, n_features = X_valid.shape
 
         if self.n_clusters > n_samples:
@@ -652,11 +580,7 @@ class KMeansClusterer:
             )
 
         # The seed actually used is recorded, so a random_state=None run can be repeated.
-        seed = (
-            random.SystemRandom().randrange(2**32)
-            if self.random_state is None
-            else self.random_state
-        )
+        seed = resolve_seed(self.random_state)
         warnings_list: list[str] = []
         n_runs = self.n_init
         if explicit_init and self.n_init > 1:
@@ -672,14 +596,7 @@ class KMeansClusterer:
         start = time.perf_counter()
         points: list[Point] = X_valid.tolist()  # NumPy -> plain Python, once
         rng = random.Random(seed)
-        distinct: list[tuple[float, ...]] = []
-        if not explicit_init:
-            distinct = list(dict.fromkeys(tuple(point) for point in points))
-            if len(distinct) < self.n_clusters:
-                raise ValueError(
-                    f"n_clusters={self.n_clusters} but X has only {len(distinct)} "
-                    "distinct rows; Forgy initialisation needs K distinct points."
-                )
+        distinct = [] if explicit_init else _distinct_points(points, self.n_clusters)
         runs: list[_Run] = []
         for _ in range(n_runs):
             initial = self.init if explicit_init else self._seeder(
@@ -695,16 +612,12 @@ class KMeansClusterer:
                 f"Did not converge within max_iter={self.max_iter} iterations; "
                 "labels and centroids are those of the last iteration."
             )
-        sizes = [0] * self.n_clusters
-        for label in best.labels:
-            sizes[label] += 1
-        n_produced = sum(1 for count in sizes if count)
-        if n_produced < self.n_clusters:
-            warnings_list.append(
-                f"Only {n_produced} of {self.n_clusters} clusters are non-empty."
-            )
-
         labels = np.asarray(best.labels, dtype=np.int64)
+        summary = summarize_labels(labels)
+        if summary.n_clusters < self.n_clusters:
+            warnings_list.append(
+                f"Only {summary.n_clusters} of {self.n_clusters} clusters are non-empty."
+            )
         centers = np.asarray(best.centroids, dtype=np.float64)
 
         metadata: dict[str, Any] = {
@@ -712,7 +625,7 @@ class KMeansClusterer:
             "backend": "own pure-Python implementation (no library in the algorithm)",
             "n_samples": int(n_samples),
             "n_features": int(n_features),
-            "cluster_sizes": {k: sizes[k] for k in range(self.n_clusters) if sizes[k]},
+            "cluster_sizes": summary.cluster_sizes,
             "warnings": warnings_list,
             "random_state_used": seed,
             "init_method": "explicit" if explicit_init else self._init_method_label,
@@ -738,35 +651,12 @@ class KMeansClusterer:
             algorithm=self._algorithm_names[self.metric],
             labels=labels.copy(),
             memberships=None,
-            n_clusters=n_produced,
+            n_clusters=summary.n_clusters,
             n_noise=0,
             execution_time=float(elapsed),
             metadata=metadata,
         )
         return self
-
-    def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
-        """Fit on ``X`` and return int64 labels of shape ``(n_samples,)``."""
-        self.fit(X)
-        if self.labels_ is None:
-            raise RuntimeError("KMeans fit finished without producing labels.")
-        return self.labels_.copy()
-
-    def get_result(self) -> ClusterResult:
-        """Return the ``ClusterResult`` of the last fit (a copy, safe to modify).
-
-        Raises ``RuntimeError`` if called before ``fit``/``fit_predict``.
-        """
-        if self._result is None:
-            raise RuntimeError(
-                "KMeansClusterer is not fitted; call fit() or fit_predict() first."
-            )
-        return copy.deepcopy(self._result)
-
-    def __repr__(self) -> str:
-        params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())
-        return f"{type(self).__name__}({params})"
-
 
 # ---------------------------------------------------------------------------
 # Label-free helper for choosing K
@@ -793,7 +683,7 @@ def elbow_curve(
     The objective always decreases as K grows; look for the elbow (where the
     decrease levels off) rather than the minimum.
     """
-    return objective_curve(X, k_values, seeds, metric, max_iter, seeder=forgy_seeder)
+    return objective_curve(X, k_values, seeds, metric, max_iter, seeder=random_points_seeder)
 
 
 def objective_curve(
@@ -805,60 +695,35 @@ def objective_curve(
     seeder: Seeder,
 ) -> dict[str, Any]:
     """``elbow_curve`` with a pluggable seeding (shared with K-Means++)."""
-    if isinstance(k_values, (str, bytes)) or not isinstance(k_values, Sequence):
-        raise TypeError("k_values must be a sequence of ints.")
-    if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence):
-        raise TypeError("seeds must be a sequence of ints.")
-    if len(k_values) == 0 or len(seeds) == 0:
-        raise ValueError("k_values and seeds must be non-empty.")
+    k_list = check_int_sequence("k_values", k_values, min_value=1)
+    seed_list = check_int_sequence("seeds", seeds, min_value=0)
+    max_iter = check_int("max_iter", max_iter, min_value=1)
+    metric = check_choice("metric", metric, VALID_METRICS)
 
-    validated_ks = [_check_int("n_clusters", k, 1) for k in k_values]
-    validated_seeds = [_check_int("random_state", s, 0) for s in seeds]
-    max_iter_val = _check_int("max_iter", max_iter, 1)
-    if not isinstance(metric, str):
-        raise TypeError(f"metric must be a string, got {type(metric).__name__}.")
-    if metric not in VALID_METRICS:
-        raise ValueError(f"metric must be one of {VALID_METRICS}, got {metric!r}.")
-
-    X_valid = _validate_feature_matrix(X)
+    X_valid = as_feature_matrix(X)
     n_samples = X_valid.shape[0]
-    for k in validated_ks:
-        if k > n_samples:
-            raise ValueError(f"n_clusters={k} is larger than n_samples={n_samples}.")
-
+    largest_k = max(k_list)
+    if largest_k > n_samples:
+        raise ValueError(f"n_clusters={largest_k} is larger than n_samples={n_samples}.")
     points: list[Point] = X_valid.tolist()
-    distinct = list(dict.fromkeys(tuple(point) for point in points))
-    for k in validated_ks:
-        if len(distinct) < k:
-            raise ValueError(
-                f"n_clusters={k} but X has only {len(distinct)} "
-                "distinct rows; Forgy initialisation needs K distinct points."
-            )
+    distinct = _distinct_points(points, largest_k)
 
     distance = DISTANCES[metric]
     centroid_of = CENTROID_FUNCTIONS[metric]
 
     per_k: list[list[float]] = []
-    for k in validated_ks:
+    for k in k_list:
         objectives = []
-        for seed in validated_seeds:
-            rng = random.Random(seed)
-            initial = seeder(points, distinct, k, rng, distance)
-            run = _lloyd(points, initial, distance, centroid_of, max_iter_val)
+        for seed in seed_list:
+            initial = seeder(points, distinct, k, random.Random(seed), distance)
+            run = _lloyd(points, initial, distance, centroid_of, max_iter)
             objectives.append(float(run.objective))
         per_k.append(objectives)
 
-    means = [math.fsum(values) / len(values) for values in per_k]
-    stds = [
-        math.sqrt(math.fsum((v - m) ** 2 for v in values) / len(values))
-        for values, m in zip(per_k, means)
-    ]
     return {
-        "k_values": validated_ks,
-        "seeds": validated_seeds,
+        "k_values": k_list,
+        "seeds": seed_list,
         "metric": metric,
         "objective_name": OBJECTIVE_NAMES[metric],
-        "objective_mean": means,
-        "objective_std": stds,
-        "objective_per_seed": per_k,
+        **summarize_per_seed("objective", per_k),
     }

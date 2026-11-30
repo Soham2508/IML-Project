@@ -13,20 +13,10 @@ from iml_project_v3.experiments.dimensionality import (
     compare_spaces,
     run_dimensionality_analysis,
 )
-from iml_project_v3.utils.preprocessing import prepare_dataset
-from tests.v3.fixtures import write_toy_dataset
+from tests.v3.fixtures import ToyDatasetTestCase
 
 
-class DimensionalityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls.root = write_toy_dataset(Path(cls._tmp.name))
-        cls.dataset = prepare_dataset("toy", str(cls.root))
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls._tmp.cleanup()
+class DimensionalityTests(ToyDatasetTestCase):
 
     def test_choose_best_from_clustering_results(self) -> None:
         best = pd.DataFrame([
@@ -86,7 +76,7 @@ class DimensionalityTests(unittest.TestCase):
     def test_rejects_ineligible_algorithm(self) -> None:
         with self.assertRaises(ValueError):
             run_dimensionality_analysis("toy", data_root=self.root, algorithm="dbscan", log=None,
-                                        output_dir=self._tmp.name)
+                                        output_dir=self.root)
 
 
 if __name__ == "__main__":

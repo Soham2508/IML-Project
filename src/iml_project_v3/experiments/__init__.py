@@ -1,1 +1,1 @@
-"""Clustering evaluation, parameter grids, experiment runner and the PCA/Isomap analysis."""
+"""Experiments: parameter grids, execution, aggregation, analyses, figures, PCA/Isomap study."""
