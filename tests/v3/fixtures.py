@@ -1,10 +1,13 @@
-"""Synthetic ARFF data sets for the v3 tests."""
+"""Synthetic ARFF data sets and shared helpers for the v3 tests."""
 
 from __future__ import annotations
 
+import ast
+import inspect
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
@@ -73,3 +76,20 @@ class ToyDatasetTestCase(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls._tmp.cleanup()
+
+
+def imported_modules(module: ModuleType) -> set[str]:
+    """Full dotted names of every module ``module`` imports (read from its source with ``ast``)."""
+    tree = ast.parse(Path(inspect.getfile(module)).read_text())
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return names
+
+
+def imported_top_level_modules(module: ModuleType) -> set[str]:
+    """Top-level packages imported by ``module`` (e.g. ``numpy`` for ``numpy.typing``)."""
+    return {name.split(".")[0] for name in imported_modules(module)}

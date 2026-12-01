@@ -93,6 +93,31 @@ class RegistryTests(unittest.TestCase):
                 for key in get_spec(algorithm).reported_metadata:
                     self.assertIn(key, metadata)
 
+    def test_file_slug(self) -> None:
+        self.assertEqual(get_spec("kmeans++").file_slug, "kmeanspp")
+        self.assertEqual(get_spec("fcm").file_slug, "fcm")
+
+    def test_shared_metadata_keys_and_cluster_count_check(self) -> None:
+        shared = {"parameters", "backend", "n_samples", "n_features", "cluster_sizes", "warnings"}
+        for algorithm in ALGORITHMS:
+            with self.subTest(algorithm=algorithm):
+                model = build_clusterer(algorithm, PARAMS[algorithm])
+                result = model.fit(X).get_result()
+                self.assertLessEqual(shared, set(result.metadata))
+                self.assertEqual(result.metadata["parameters"], model.get_params())
+                self.assertEqual(result.metadata["n_samples"], X.shape[0])
+                self.assertEqual(result.n_noise, int(np.sum(result.labels == -1)))
+                if "n_clusters" in PARAMS[algorithm]:
+                    params = {**PARAMS[algorithm], "n_clusters": X.shape[0] + 1}
+                    with self.assertRaisesRegex(ValueError, "larger than n_samples"):
+                        build_clusterer(algorithm, params).fit(X)
+
+    def test_kmeans_plus_plus_has_no_init_parameter(self) -> None:
+        model = build_clusterer("kmeans++", PARAMS["kmeans++"])
+        self.assertEqual(model.init, "k-means++")
+        self.assertNotIn("init", model.get_params())
+        self.assertIn("init", build_clusterer("kmeans", PARAMS["kmeans"]).get_params())
+
     def test_unknown_algorithm(self) -> None:
         with self.assertRaises(ValueError):
             get_spec("spectral")

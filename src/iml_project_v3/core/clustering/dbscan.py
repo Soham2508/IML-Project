@@ -72,8 +72,6 @@ Journal of Machine Learning Research, 12, 2825-2830.
 from __future__ import annotations
 
 import copy
-import time
-import warnings
 from typing import Any
 
 import numpy as np
@@ -82,9 +80,26 @@ import sklearn
 from sklearn.cluster import DBSCAN
 from sklearn.neighbors import NearestNeighbors
 
-from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
-from iml_project_v3.utils.contracts import NOISE_LABEL, ClusterResult
-from iml_project_v3.utils.validation import as_feature_matrix, check_float, check_int
+from iml_project_v3.core.clustering.base import BaseClusterer
+from iml_project_v3.utils.labels import NOISE_LABEL, summarize_labels
+from iml_project_v3.utils.timing import timed_with_warnings
+from iml_project_v3.utils.validation import (
+    as_feature_matrix,
+    check_choice,
+    check_float,
+    check_int,
+)
+
+__all__ = [
+    "EXCLUDED_METRICS",
+    "METRIC_ALGORITHMS",
+    "REQUIRED_METRIC_PARAMS",
+    "TREE_ALGORITHMS",
+    "VALID_ALGORITHMS",
+    "DBSCANClusterer",
+    "compatible_algorithms",
+    "k_distance_curve",
+]
 
 VALID_ALGORITHMS: tuple[str, ...] = ("auto", "ball_tree", "kd_tree", "brute")
 TREE_ALGORITHMS: tuple[str, ...] = ("ball_tree", "kd_tree")
@@ -172,13 +187,8 @@ def _validate_metric_params(
         raise ValueError(f"metric={metric!r} requires metric_params with key {keys}.")
 
     if metric == "minkowski":
-        p = params["p"]
-        if isinstance(p, bool) or not isinstance(
-            p, (int, float, np.integer, np.floating)
-        ):
-            raise TypeError(f"Minkowski p must be a number, got {type(p).__name__}.")
-        if np.isnan(p) or p <= 0:
-            raise ValueError(f"Minkowski p must be > 0, got {p}.")
+        # p = inf is the Chebyshev distance, which scikit-learn accepts.
+        p = check_float("Minkowski p", params["p"], greater_than=0, allow_infinite=True)
         if p < 1 and algorithm in TREE_ALGORITHMS:
             raise ValueError(
                 f"algorithm={algorithm!r} needs Minkowski p >= 1, got {p}; "
@@ -258,14 +268,7 @@ class DBSCANClusterer(BaseClusterer):
         _validate_metric(metric)
 
         # algorithm: one of four, and compatible with the metric
-        if not isinstance(algorithm, str):
-            raise TypeError(
-                f"algorithm must be a string, got {type(algorithm).__name__}."
-            )
-        if algorithm not in VALID_ALGORITHMS:
-            raise ValueError(
-                f"algorithm must be one of {VALID_ALGORITHMS}, got {algorithm!r}."
-            )
+        check_choice("algorithm", algorithm, VALID_ALGORITHMS)
         if algorithm not in METRIC_ALGORITHMS[metric]:
             raise ValueError(
                 f"algorithm={algorithm!r} does not support metric={metric!r}. "
@@ -315,6 +318,7 @@ class DBSCANClusterer(BaseClusterer):
         """
         self._reset_fit_state()
         X_valid = as_feature_matrix(X)
+        n_samples, n_features = X_valid.shape
 
         model = DBSCAN(
             eps=self.eps,
@@ -325,46 +329,32 @@ class DBSCANClusterer(BaseClusterer):
             leaf_size=self.leaf_size,
             n_jobs=self.n_jobs,
         )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            start = time.perf_counter()
+        with timed_with_warnings() as timed:
             model.fit(X_valid)
-            elapsed = time.perf_counter() - start
 
         labels = np.asarray(model.labels_, dtype=np.int64)
-        if labels.shape != (X_valid.shape[0],):
+        if labels.shape != (n_samples,):
             raise RuntimeError(
-                f"DBSCAN returned labels of shape {labels.shape}; "
-                f"expected ({X_valid.shape[0]},)."
+                f"DBSCAN returned labels of shape {labels.shape}; expected ({n_samples},)."
             )
         if labels.min() < NOISE_LABEL:
             raise RuntimeError("DBSCAN returned labels below the noise label -1.")
         summary = summarize_labels(labels)
         core_indices = np.asarray(model.core_sample_indices_, dtype=np.int64)
-        n_samples, n_features = X_valid.shape
 
-        metadata: dict[str, Any] = {
-            "parameters": self.get_params(),
-            "backend": f"sklearn.cluster.DBSCAN (scikit-learn {sklearn.__version__})",
-            "noise_label": NOISE_LABEL,
-            "n_samples": int(n_samples),
-            "n_features": int(n_features),
-            "n_core_samples": int(core_indices.size),
-            "noise_ratio": summary.n_noise / n_samples,
-            "cluster_sizes": summary.cluster_sizes,
-            "warnings": [str(w.message) for w in caught],
-        }
-
-        self.labels_ = labels
         self.core_sample_indices_ = core_indices
-        self._result = ClusterResult(
-            algorithm="DBSCAN",
-            labels=labels.copy(),
-            memberships=None,
-            n_clusters=summary.n_clusters,
-            n_noise=summary.n_noise,
-            execution_time=float(elapsed),
-            metadata=metadata,
+        self._build_result(
+            "DBSCAN",
+            labels,
+            n_features=n_features,
+            backend=f"sklearn.cluster.DBSCAN (scikit-learn {sklearn.__version__})",
+            execution_time=timed.elapsed,
+            warnings=timed.warnings,
+            summary=summary,
+            metadata={
+                "noise_label": NOISE_LABEL,
+                "n_core_samples": int(core_indices.size),
+                "noise_ratio": summary.n_noise / n_samples,
+            },
         )
         return self
-

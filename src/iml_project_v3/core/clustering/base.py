@@ -1,41 +1,26 @@
 """Common interface of every clusterer: ``fit`` → ``ClusterResult``.
 
 Subclasses implement ``get_params`` and ``fit``; ``fit`` calls
-``_reset_fit_state`` first and sets ``_result`` and the fitted attributes at the
-end. Everything else (``fit_predict``, ``get_result``, ``__repr__``) is shared.
+``_reset_fit_state`` first and ends with ``_build_result``, which sets
+``labels_`` and the ``ClusterResult`` (with the metadata keys every algorithm
+shares). Everything else (``fit_predict``, ``get_result``, ``__repr__``) is shared.
 """
 
 from __future__ import annotations
 
 import copy
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.utils.contracts import NOISE_LABEL, ClusterResult
+from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.utils.labels import LabelSummary, summarize_labels
+from iml_project_v3.utils.validation import check_n_clusters_for_samples
 
-
-@dataclass(frozen=True)
-class LabelSummary:
-    """Clusters found in a label vector (noise excluded)."""
-
-    n_clusters: int
-    n_noise: int
-    cluster_sizes: dict[int, int]
-
-
-def summarize_labels(labels: npt.NDArray[np.int64]) -> LabelSummary:
-    """Number of clusters, noise count and ``{cluster id: size}`` (sorted by id)."""
-    ids, counts = np.unique(labels, return_counts=True)
-    noise = ids == NOISE_LABEL
-    return LabelSummary(
-        n_clusters=int((~noise).sum()),
-        n_noise=int(counts[noise].sum()),
-        cluster_sizes={int(c): int(n) for c, n in zip(ids[~noise], counts[~noise])},
-    )
+__all__ = ["BaseClusterer", "LabelSummary", "summarize_labels"]
 
 
 class BaseClusterer(ABC):
@@ -59,6 +44,52 @@ class BaseClusterer(ABC):
         self._result = None
         for name in self._fitted_attributes:
             setattr(self, name, None)
+
+    @staticmethod
+    def _validate_cluster_count(n_clusters: int | None, n_samples: int) -> None:
+        """``ValueError`` if ``n_clusters`` (when given) exceeds ``n_samples``."""
+        if n_clusters is not None:
+            check_n_clusters_for_samples(n_clusters, n_samples)
+
+    def _build_result(
+        self,
+        algorithm: str,
+        labels: npt.NDArray[np.int64],
+        *,
+        n_features: int,
+        backend: str,
+        execution_time: float,
+        warnings: Sequence[str],
+        metadata: dict[str, Any],
+        memberships: npt.NDArray[np.float64] | None = None,
+        summary: LabelSummary | None = None,
+    ) -> ClusterResult:
+        """Store ``labels_`` and the ``ClusterResult`` of this fit and return it.
+
+        The shared metadata keys (``parameters``, ``backend``, ``n_samples``,
+        ``n_features``, ``cluster_sizes``, ``warnings``) are added here;
+        ``metadata`` holds only the algorithm-specific keys.
+        """
+        summary = summary if summary is not None else summarize_labels(labels)
+        self.labels_ = labels
+        self._result = ClusterResult(
+            algorithm=algorithm,
+            labels=labels.copy(),
+            memberships=None if memberships is None else memberships.copy(),
+            n_clusters=summary.n_clusters,
+            n_noise=summary.n_noise,
+            execution_time=float(execution_time),
+            metadata={
+                "parameters": self.get_params(),
+                "backend": backend,
+                "n_samples": int(labels.shape[0]),
+                "n_features": int(n_features),
+                "cluster_sizes": summary.cluster_sizes,
+                "warnings": list(warnings),
+                **metadata,
+            },
+        )
+        return self._result
 
     def fit_predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.int64]:
         """Fit on ``X`` and return int64 labels of shape ``(n_samples,)`` (noise is -1)."""

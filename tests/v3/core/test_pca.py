@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import ast
-import inspect
 import unittest
-from pathlib import Path
 
 import numpy as np
 from sklearn.decomposition import PCA as SklearnPCA
 
 from iml_project_v3.core import pca as pca_module
+from iml_project_v3.core.embedding import BaseEmbedder
 from iml_project_v3.core.pca import PCA
+from tests.v3.fixtures import imported_top_level_modules
 
 
 def _correlated(n: int = 200, seed: int = 0) -> np.ndarray:
@@ -79,12 +78,29 @@ class PCATests(unittest.TestCase):
             self.assertLess(pca.cumulative_variance_ratio_[k - 2], 0.95)
         self.assertEqual(PCA(n_components=1.0).fit(self.X).n_components_, 4)
 
-    def test_report_lists_every_step(self) -> None:
-        text = PCA(2).fit(self.X).report(["a", "b", "c", "d"])
-        for heading in ("Step 3", "Step 4", "Step 5", "Step 6", "Chosen k = 2", "Projection matrix"):
-            self.assertIn(heading, text)
+    def test_fit_transform_matches_fit_then_transform(self) -> None:
+        np.testing.assert_array_equal(PCA(2).fit_transform(self.X), PCA(2).fit(self.X).transform(self.X))
+
+    def test_reconstruction_error_curve_matches_explicit_reconstruction(self) -> None:
+        pca = PCA().fit(self.X)
+        expected = [PCA(k).fit(self.X).reconstruction_error(self.X) for k in range(1, 5)]
+        np.testing.assert_allclose(pca.reconstruction_error_curve(self.X), expected, atol=1e-12)
+        self.assertEqual(pca.reconstruction_error_curve(self.X)[-1], 0.0)
+
+    def test_failed_refit_clears_previous_fit(self) -> None:
+        pca = PCA(3).fit(self.X)
         with self.assertRaises(ValueError):
-            PCA(2).fit(self.X).report(["only-one"])
+            pca.fit(self.X[:, :2])  # n_components=3 > 2 features
+        self.assertIsNone(pca.mean_)
+        self.assertIsNone(pca.projection_matrix_)
+        with self.assertRaises(RuntimeError):
+            pca.transform(self.X)
+
+    def test_params_and_repr(self) -> None:
+        self.assertEqual(PCA(0.9).get_params(), {"n_components": 0.9})
+        self.assertEqual(repr(PCA(2)), "PCA(n_components=2)")
+        self.assertIsInstance(PCA(), BaseEmbedder)
+        self.assertIsNone(PCA().execution_time_)
 
     def test_constant_data(self) -> None:
         pca = PCA(0.9).fit(np.ones((10, 3)))
@@ -116,13 +132,7 @@ class PCATests(unittest.TestCase):
             pca.inverse_transform(np.zeros((3, 3)))
 
     def test_no_pca_library_imported(self) -> None:
-        tree = ast.parse(Path(inspect.getfile(pca_module)).read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
+        imported = imported_top_level_modules(pca_module)
         self.assertLessEqual(
             imported, {"__future__", "time", "collections", "typing", "numpy", "iml_project_v3"}
         )

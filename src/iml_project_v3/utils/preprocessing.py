@@ -42,42 +42,19 @@ import numpy.typing as npt
 import pandas as pd
 
 from iml_project_v3.utils.arff_reader import load_full_dataset
+from iml_project_v3.utils.datasets import DATASET_SPECS, DatasetSpec
+
+__all__ = [
+    "DATASET_SPECS",
+    "VALID_ENCODINGS",
+    "DatasetSpec",
+    "PreparedDataset",
+    "encode_frame",
+    "infer_feature_type",
+    "prepare_dataset",
+]
 
 VALID_ENCODINGS = ("ordinal", "onehot")
-
-
-@dataclass(frozen=True)
-class DatasetSpec:
-    """Explicit attribute roles that override the header and the type inference."""
-
-    name: str
-    categorical: tuple[str, ...] = ()
-    ordinal: tuple[str, ...] = ()
-    numeric: tuple[str, ...] = ()
-    description: str = ""
-
-
-DATASET_SPECS: dict[str, DatasetSpec] = {
-    "cmc": DatasetSpec(
-        "cmc",
-        ordinal=("weducation", "heducation", "living_index"),
-        description="Contraceptive method choice: 2 numeric + 7 nominal (3 ordinal, 3 binary) "
-        "attributes, 1473 rows, 3 classes. Mixed.",
-    ),
-    "grid": DatasetSpec(
-        "grid",
-        description="TAO-Grid: 2 numeric attributes, 1888 rows, 2 classes. Numeric only.",
-    ),
-    "heart-statlog": DatasetSpec(
-        "heart-statlog",
-        # The coded categorical attributes (sex, chest, ...) are found by the type
-        # inference. ``number_of_major_vessels`` (0-3 vessels coloured by
-        # fluoroscopy) looks like a low-cardinality code but is a count.
-        numeric=("number_of_major_vessels",),
-        description="Heart-Statlog: 6 numeric + 7 coded categorical attributes (all declared "
-        "REAL, types inferred), 270 rows, 2 classes. Mixed.",
-    ),
-}
 
 
 def infer_feature_type(series: pd.Series) -> tuple[str, str]:
@@ -173,6 +150,8 @@ class _EncodedAttribute:
 def _encode_numeric(name: str, column: pd.Series) -> _EncodedAttribute:
     """Median imputation, then min-max scaling to [0, 1] (a constant column becomes 0)."""
     values = pd.to_numeric(column, errors="raise").astype(np.float64)
+    if values.isna().all():
+        raise ValueError(f"Numeric attribute {name!r} has no observed values.")
     values = values.fillna(values.median()).to_numpy()
     low, span = values.min(), np.ptp(values)
     scaled = (values - low) / span if span > 0 else np.zeros(len(values))
@@ -181,6 +160,8 @@ def _encode_numeric(name: str, column: pd.Series) -> _EncodedAttribute:
 
 def _encode_categorical(name: str, column: pd.Series, keep_order: bool) -> _EncodedAttribute:
     """Mode imputation; binary → one 0/1 column, ordinal (``keep_order``) → scaled rank, else one-hot."""
+    if column.isna().all():
+        raise ValueError(f"Categorical attribute {name!r} has no observed values.")
     if column.isna().any():
         column = column.fillna(column.mode(dropna=True).iloc[0])
     levels = _sorted_levels(column)
@@ -214,8 +195,11 @@ def encode_frame(
     if frame.shape[1] < 2:
         raise ValueError("The table needs at least one attribute and the class column.")
     attributes = list(frame.columns[:-1])
-    if len(attribute_types) < len(attributes):
-        raise ValueError("attribute_types must give a type for every attribute.")
+    if len(attribute_types) not in (len(attributes), len(attributes) + 1):
+        raise ValueError(
+            f"attribute_types has {len(attribute_types)} entries for {len(attributes)} attributes "
+            "(plus, optionally, the class)."
+        )
     unknown = (set(spec.categorical) | set(spec.ordinal) | set(spec.numeric)) - set(attributes)
     if unknown:
         raise ValueError(f"DatasetSpec names unknown attributes: {sorted(unknown)}")

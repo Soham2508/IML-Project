@@ -82,9 +82,24 @@ class EncodeFrameTests(unittest.TestCase):
             encode_frame(frame, types, DatasetSpec("x", categorical=("missing",)))
         with self.assertRaises(ValueError):
             encode_frame(frame, types, DatasetSpec("x", categorical=("code",), numeric=("code",)))
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types[:3], SPEC)  # one type per attribute (+ class) is required
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types + ["numeric"], SPEC)
         frame.loc[0, "class"] = np.nan
         with self.assertRaises(ValueError):
             encode_frame(frame, types, SPEC)
+
+    def test_types_without_the_class_are_accepted(self) -> None:
+        frame, types = _frame()
+        self.assertEqual(encode_frame(frame, types[:-1], SPEC).X.shape, (4, 10))
+
+    def test_attribute_without_observed_values_is_rejected(self) -> None:
+        for column, declared in (("age", "numeric"), ("color", "nominal")):
+            frame, types = _frame()
+            frame[column] = np.nan
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, column):
+                encode_frame(frame, types, SPEC)
 
 
 class TypeInferenceTests(unittest.TestCase):

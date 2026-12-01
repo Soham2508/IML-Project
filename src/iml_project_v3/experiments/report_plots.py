@@ -10,16 +10,22 @@ import numpy as np
 import pandas as pd
 
 from iml_project_v3.core.clustering.dbscan import k_distance_curve
-from iml_project_v3.core.clustering.registry import DISPLAY_NAMES, SEEDED_ALGORITHMS
+from iml_project_v3.core.clustering.registry import DISPLAY_NAMES, get_spec
 from iml_project_v3.experiments.aggregation import best_params
 from iml_project_v3.experiments.evaluation import ClusteringEvaluator
-from iml_project_v3.experiments.execution import fit_configuration
+from iml_project_v3.experiments.execution import (
+    fit_configuration,
+    resolve_algorithm_seeds,
+    successful_runs,
+)
 from iml_project_v3.experiments.grids import FCM_STOP_CRITERION, FCM_TOL
 from iml_project_v3.utils.preprocessing import PreparedDataset
 from iml_project_v3.utils.visualization import ClusteringVisualizer
 
+__all__ = ["make_plots", "plot_scalability"]
 
-def _filter(summary: pd.DataFrame, algorithm: str, **params: Any) -> pd.DataFrame:
+
+def _filter_by_params(summary: pd.DataFrame, algorithm: str, **params: Any) -> pd.DataFrame:
     rows = summary[summary["algorithm"] == algorithm]
     for key, value in params.items():
         col = f"param_{key}"
@@ -40,18 +46,18 @@ def _k_curves(summary: pd.DataFrame, metric: str) -> tuple[list[int], dict[str, 
     }
     curves: dict[str, list] = {}
     stds: dict[str, list] = {}
-    ks: list[int] = []
+    k_values: list[int] = []
     for algorithm, params in defaults.items():
-        rows = _filter(summary, algorithm, **params).sort_values("param_n_clusters")
+        rows = _filter_by_params(summary, algorithm, **params).sort_values("param_n_clusters")
         if rows.empty or f"{metric}_mean" not in rows:
             continue
-        if not ks:
-            ks = rows["param_n_clusters"].astype(int).tolist()
-        if rows["param_n_clusters"].astype(int).tolist() != ks:
+        if not k_values:
+            k_values = rows["param_n_clusters"].astype(int).tolist()
+        if rows["param_n_clusters"].astype(int).tolist() != k_values:
             continue
         curves[DISPLAY_NAMES[algorithm]] = rows[f"{metric}_mean"].tolist()
         stds[DISPLAY_NAMES[algorithm]] = rows[f"{metric}_std"].tolist()
-    return ks, curves, stds
+    return k_values, curves, stds
 
 
 def _grouped_curves(
@@ -68,18 +74,19 @@ def _grouped_curves(
         return None
     curves: dict[str, list] = {}
     stds: dict[str, list] = {}
-    xs: list = []
+    x_values: list = []
     for key, rows in frame.groupby(group_by, sort=isinstance(group_by, str)):
         rows = rows.sort_values(x_column)
         curves[label(key)] = rows[y_column].tolist()
-        stds[label(key)] = rows[y_column.replace("_mean", "_std")].tolist()
-        xs = rows[x_column].tolist()
+        if with_std:
+            stds[label(key)] = rows[y_column.replace("_mean", "_std")].tolist()
+        x_values = rows[x_column].tolist()
     if not curves or len({len(v) for v in curves.values()}) != 1:
         return None
-    return xs, curves, stds if with_std else None
+    return x_values, curves, stds if with_std else None
 
 
-def _plot_k_selection(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
+def _plot_k_selection(visualizer: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
     plots = []
     for metric, label in (
         ("silhouette", "Silhouette (higher is better)"),
@@ -87,25 +94,25 @@ def _plot_k_selection(viz: ClusteringVisualizer, summary: pd.DataFrame, name: st
         ("ari", "Adjusted Rand Index (after selection)"),
         ("execution_time", "Execution time (s)"),
     ):
-        ks, curves, stds = _k_curves(summary, metric)
+        k_values, curves, stds = _k_curves(summary, metric)
         if curves:
-            plots.append(viz.plot_curves(
-                ks, curves, "Number of clusters K / C", label,
+            plots.append(visualizer.plot_curves(
+                k_values, curves, "Number of clusters K / C", label,
                 out_dir / f"k_selection_{metric}.png", f"{name}: {label} vs K", std=stds,
             ))
     return plots
 
 
-def _plot_objective_curves(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
+def _plot_objective_curves(visualizer: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
     """Elbow curves: SSE of K-Means / K-Means++ and Huang's cost of K-Prototypes per gamma."""
     plots = []
     for algorithm in ("kmeans", "kmeans++"):
-        rows = _filter(summary, algorithm, metric="sqeuclidean").sort_values("param_n_clusters")
+        rows = _filter_by_params(summary, algorithm, metric="sqeuclidean").sort_values("param_n_clusters")
         if not rows.empty:
             display = DISPLAY_NAMES[algorithm]
-            plots.append(viz.plot_curves(
+            plots.append(visualizer.plot_curves(
                 rows["param_n_clusters"], {display: rows["inertia_mean"]},
-                "K", "SSE", out_dir / f"elbow_{algorithm.replace('+', 'p')}.png",
+                "K", "SSE", out_dir / f"elbow_{get_spec(algorithm).file_slug}.png",
                 f"{name}: {display} elbow curve", std={display: rows["inertia_std"]},
             ))
     kprototypes = summary[summary["algorithm"] == "kprototypes"]
@@ -115,31 +122,31 @@ def _plot_objective_curves(viz: ClusteringVisualizer, summary: pd.DataFrame, nam
             kprototypes, gamma, "param_n_clusters", "cost_mean", lambda g: f"gamma={g}", with_std=True
         )
         if grouped:
-            ks, curves, stds = grouped
-            plots.append(viz.plot_curves(
-                ks, curves, "K", "Huang cost", out_dir / "elbow_kprototypes.png",
+            k_values, curves, stds = grouped
+            plots.append(visualizer.plot_curves(
+                k_values, curves, "K", "Huang cost", out_dir / "elbow_kprototypes.png",
                 f"{name}: K-Prototypes cost vs K", std=stds,
             ))
     return plots
 
 
-def _plot_fcm_validity(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
-    fcm = _filter(summary, "fcm", init="random_memberships", stop_criterion=FCM_STOP_CRITERION, tol=FCM_TOL)
+def _plot_fcm_validity(visualizer: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
+    fcm = _filter_by_params(summary, "fcm", init="random_memberships", stop_criterion=FCM_STOP_CRITERION, tol=FCM_TOL)
     plots = []
     for metric, label in (("xie_beni", "Xie-Beni (lower is better)"),
                           ("partition_coefficient", "Partition coefficient"),
                           ("silhouette", "Silhouette")):
         grouped = _grouped_curves(fcm, "param_m", "param_n_clusters", f"{metric}_mean", lambda m: f"m={m}")
         if grouped:
-            cs, curves, _ = grouped
-            plots.append(viz.plot_curves(
-                cs, curves, "C", label, out_dir / f"fcm_{metric}.png",
+            c_values, curves, _ = grouped
+            plots.append(visualizer.plot_curves(
+                c_values, curves, "C", label, out_dir / f"fcm_{metric}.png",
                 f"{name}: Fuzzy C-Means {label} vs C and m",
             ))
     return plots
 
 
-def _plot_dbscan(viz: ClusteringVisualizer, dataset: PreparedDataset, summary: pd.DataFrame, out_dir: Path) -> list[Path]:
+def _plot_dbscan(visualizer: ClusteringVisualizer, dataset: PreparedDataset, summary: pd.DataFrame, out_dir: Path) -> list[Path]:
     """k-distance curves and the effect of eps on clusters, noise and silhouette."""
     dbscan = summary[summary["algorithm"] == "dbscan"]
     if dbscan.empty:
@@ -149,7 +156,7 @@ def _plot_dbscan(viz: ClusteringVisualizer, dataset: PreparedDataset, summary: p
     curves = {
         f"k={k}": k_distance_curve(dataset.X, min(k, dataset.n_samples)) for k in min_samples_values
     }
-    plots = [viz.plot_curves(
+    plots = [visualizer.plot_curves(
         np.arange(dataset.n_samples), curves, "Points sorted by k-distance",
         "Distance to k-th neighbour (euclidean)", out_dir / "dbscan_k_distance.png",
         f"{name}: DBSCAN k-distance curves",
@@ -160,7 +167,7 @@ def _plot_dbscan(viz: ClusteringVisualizer, dataset: PreparedDataset, summary: p
         for k in min_samples_values:
             rows = euclidean[euclidean["param_min_samples"] == k].sort_values("param_eps")
             if len(rows) > 1:
-                plots.append(viz.plot_curves(
+                plots.append(visualizer.plot_curves(
                     rows["param_eps"], {f"min_samples={k}": rows[f"{metric}_mean"]},
                     "eps", label, out_dir / f"dbscan_{metric}_ms{k}.png",
                     f"{name}: DBSCAN {label} vs eps (euclidean)",
@@ -168,8 +175,8 @@ def _plot_dbscan(viz: ClusteringVisualizer, dataset: PreparedDataset, summary: p
     return plots
 
 
-def _plot_birch(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
-    birch = _filter(summary, "birch", n_clusters=None)
+def _plot_birch(visualizer: ClusteringVisualizer, summary: pd.DataFrame, name: str, out_dir: Path) -> list[Path]:
+    birch = _filter_by_params(summary, "birch", n_clusters=None)
     plots = []
     for metric, label in (("n_clusters", "Clusters (n_clusters=None)"), ("silhouette", "Silhouette")):
         grouped = _grouped_curves(
@@ -178,7 +185,7 @@ def _plot_birch(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out
         )
         if grouped:
             thresholds, curves, _ = grouped
-            plots.append(viz.plot_curves(
+            plots.append(visualizer.plot_curves(
                 thresholds, curves, "threshold", label, out_dir / f"birch_{metric}.png",
                 f"{name}: BIRCH {label} vs threshold",
             ))
@@ -186,10 +193,10 @@ def _plot_birch(viz: ClusteringVisualizer, summary: pd.DataFrame, name: str, out
 
 
 def _plot_best_comparison(
-    viz: ClusteringVisualizer, runs: pd.DataFrame, best: pd.DataFrame, name: str, out_dir: Path
+    visualizer: ClusteringVisualizer, runs: pd.DataFrame, best: pd.DataFrame, name: str, out_dir: Path
 ) -> list[Path]:
     """Per-seed values of the best configuration of each algorithm, side by side."""
-    successful = runs[runs["error"] == ""]
+    successful = successful_runs(runs)
     plots = []
     for metric in ("ari", "silhouette", "davies_bouldin", "purity", "execution_time"):
         values = {}
@@ -199,7 +206,7 @@ def _plot_best_comparison(
             ]
             values[DISPLAY_NAMES[row["algorithm"]]] = seed_rows[metric].astype(float).tolist()
         if values:
-            plots.append(viz.plot_algorithm_comparison(
+            plots.append(visualizer.plot_algorithm_comparison(
                 values, metric, out_dir / f"comparison_{metric}.png",
                 title=f"{name}: best configuration of each algorithm ({metric})",
             ))
@@ -207,25 +214,28 @@ def _plot_best_comparison(
 
 
 def _plot_confusion_matrices(
-    viz: ClusteringVisualizer,
+    visualizer: ClusteringVisualizer,
     dataset: PreparedDataset,
     best: pd.DataFrame,
     evaluator: ClusteringEvaluator,
     out_dir: Path,
+    seed: int = 0,
 ) -> list[Path]:
-    """Classes vs clusters of each best configuration (seed 0 for seeded algorithms)."""
+    """Classes vs clusters of each best configuration (run with ``seed`` if the algorithm is seeded)."""
     plots = []
     for _, row in best.iterrows():
         algorithm = row["algorithm"]
         params = best_params(row)
-        if algorithm in SEEDED_ALGORITHMS:
-            params["random_state"] = 0
+        run_seed = resolve_algorithm_seeds(algorithm, [seed])[0]
+        if run_seed is not None:
+            params["random_state"] = run_seed
         labels = fit_configuration(dataset, algorithm, params).labels
         matrix, classes, clusters = evaluator.confusion_matrix(dataset.y, labels)
-        plots.append(viz.plot_confusion_matrix(
+        run_label = f"seed {run_seed}" if run_seed is not None else "deterministic"
+        plots.append(visualizer.plot_confusion_matrix(
             matrix, [dataset.class_names[c] for c in classes], clusters,
-            out_dir / f"confusion_{algorithm.replace('+', 'p')}.png",
-            title=f"{dataset.name}: {DISPLAY_NAMES[algorithm]} (best config, seed 0)",
+            out_dir / f"confusion_{get_spec(algorithm).file_slug}.png",
+            title=f"{dataset.name}: {DISPLAY_NAMES[algorithm]} (best config, {run_label})",
         ))
     return plots
 
@@ -237,22 +247,34 @@ def make_plots(
     best: pd.DataFrame,
     out_dir: Path,
     evaluator: ClusteringEvaluator | None = None,
+    seed: int = 0,
+    visualizer: ClusteringVisualizer | None = None,
 ) -> list[Path]:
-    """Every figure of one data set's grid run; returns the written paths."""
-    viz = ClusteringVisualizer()
+    """Every figure of one data set's grid run; returns the written paths.
+
+    ``seed`` is the seed of the runs shown in the confusion matrices (seeded algorithms).
+    """
+    visualizer = visualizer or ClusteringVisualizer()
     name = dataset.name
     return [
-        *_plot_k_selection(viz, summary, name, out_dir),
-        *_plot_objective_curves(viz, summary, name, out_dir),
-        *_plot_fcm_validity(viz, summary, name, out_dir),
-        *_plot_dbscan(viz, dataset, summary, out_dir),
-        *_plot_birch(viz, summary, name, out_dir),
-        *_plot_best_comparison(viz, runs, best, name, out_dir),
-        *_plot_confusion_matrices(viz, dataset, best, evaluator or ClusteringEvaluator(), out_dir),
+        *_plot_k_selection(visualizer, summary, name, out_dir),
+        *_plot_objective_curves(visualizer, summary, name, out_dir),
+        *_plot_fcm_validity(visualizer, summary, name, out_dir),
+        *_plot_dbscan(visualizer, dataset, summary, out_dir),
+        *_plot_birch(visualizer, summary, name, out_dir),
+        *_plot_best_comparison(visualizer, runs, best, name, out_dir),
+        *_plot_confusion_matrices(
+            visualizer, dataset, best, evaluator or ClusteringEvaluator(), out_dir, seed
+        ),
     ]
 
 
-def plot_scalability(scaling: pd.DataFrame, dataset_name: str, out_dir: Path) -> Path | None:
+def plot_scalability(
+    scaling: pd.DataFrame,
+    dataset_name: str,
+    out_dir: Path,
+    visualizer: ClusteringVisualizer | None = None,
+) -> Path | None:
     """Execution time of each best configuration versus the number of observations."""
     if scaling.empty:
         return None
@@ -263,7 +285,7 @@ def plot_scalability(scaling: pd.DataFrame, dataset_name: str, out_dir: Path) ->
     sizes = sorted(scaling["n_samples"].unique())
     if any(len(values) != len(sizes) for values in curves.values()):
         return None
-    return ClusteringVisualizer().plot_curves(
+    return (visualizer or ClusteringVisualizer()).plot_curves(
         sizes, curves, "Number of observations", "Execution time (s)",
         out_dir / "scalability_time_vs_n.png",
         f"{dataset_name}: execution time of the best configurations vs n",

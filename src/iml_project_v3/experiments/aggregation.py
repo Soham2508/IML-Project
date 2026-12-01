@@ -6,7 +6,9 @@ from typing import Any
 
 import pandas as pd
 
-from iml_project_v3.experiments.execution import config_params
+from iml_project_v3.experiments.execution import config_params, successful_runs
+
+__all__ = ["CRITERIA", "best_params", "select_best", "summarize"]
 
 CRITERIA: dict[str, bool] = {  # metric -> higher is better
     "silhouette": True,
@@ -17,14 +19,15 @@ CRITERIA: dict[str, bool] = {  # metric -> higher is better
 
 def summarize(runs: pd.DataFrame) -> pd.DataFrame:
     """Mean and population std (ddof=0) of every numeric column per configuration."""
-    ok = runs[runs["error"] == ""] if "error" in runs else runs
+    successful = successful_runs(runs)
     keys = ["dataset", "algorithm", "config_id"]
-    param_cols = [c for c in ok.columns if c.startswith("param_")]
+    param_cols = [c for c in successful.columns if c.startswith("param_")]
     numeric = [
-        c for c in ok.columns
-        if c not in keys + param_cols + ["seed", "error"] and pd.api.types.is_numeric_dtype(ok[c])
+        c for c in successful.columns
+        if c not in keys + param_cols + ["seed", "error"]
+        and pd.api.types.is_numeric_dtype(successful[c])
     ]
-    grouped = ok.groupby(keys, sort=False, dropna=False)
+    grouped = successful.groupby(keys, sort=False, dropna=False)
     means = grouped[numeric].mean().add_suffix("_mean")
     stds = grouped[numeric].std(ddof=0).fillna(0.0).add_suffix("_std")
     params = grouped[param_cols].first()

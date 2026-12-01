@@ -61,10 +61,12 @@ import numpy.typing as npt
 
 from iml_project_v3.core.clustering.kmeans import (
     DistanceFn,
-    KMeansClusterer,
     Point,
+    _BaseKMeans,
     objective_curve,
 )
+
+__all__ = ["ALGORITHM_NAMES", "KMeansPlusPlusClusterer", "elbow_curve", "kmeanspp_seeder"]
 
 ALGORITHM_NAMES: dict[str, str] = {
     "sqeuclidean": "KMeans++",
@@ -114,11 +116,12 @@ def kmeanspp_seeder(
     return centroids
 
 
-class KMeansPlusPlusClusterer(KMeansClusterer):
+class KMeansPlusPlusClusterer(_BaseKMeans):
     """K-Means with K-Means++ seeding; same interface and ``ClusterResult`` as ``KMeansClusterer``."""
 
     _seeder = staticmethod(kmeanspp_seeder)
     _algorithm_names = ALGORITHM_NAMES
+    init: str = "k-means++"
 
     def __init__(
         self,
@@ -128,25 +131,15 @@ class KMeansPlusPlusClusterer(KMeansClusterer):
         metric: str = "sqeuclidean",
         random_state: int | None = None,
     ) -> None:
-        super().__init__(
-            n_clusters=n_clusters,
-            init="random",
-            n_init=n_init,
-            max_iter=max_iter,
-            metric=metric,
-            random_state=random_state,
-        )
-        self.init = "k-means++"
+        super().__init__(n_clusters, n_init, max_iter, metric, random_state)
 
-    @property
-    def _init_method_label(self) -> str:  # type: ignore[override]
+    def _get_init_method_label(self) -> str:
         power = "D^2" if self.metric == "sqeuclidean" else "D^1"
         return f"k-means++ ({power} sampling, Arthur & Vassilvitskii 2007)"
 
-    def get_params(self) -> dict[str, Any]:
-        params = super().get_params()
-        del params["init"]
-        return params
+    def fit(self, X: npt.NDArray[np.float64]) -> KMeansPlusPlusClusterer:
+        super().fit(X)
+        return self
 
 
 def elbow_curve(

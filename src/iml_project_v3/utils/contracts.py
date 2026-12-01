@@ -1,4 +1,4 @@
-"""Result types and label conventions shared by the algorithms, the evaluator and the runner."""
+"""Result types shared by the algorithms, the evaluator and the runner."""
 
 from __future__ import annotations
 
@@ -8,16 +8,9 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-NOISE_LABEL: int = -1
+from iml_project_v3.utils.labels import NOISE_LABEL, is_noise_label
 
-
-def is_noise_label(label: Any) -> bool:
-    """True iff ``label`` is the integer noise label ``-1`` (bools and floats are not noise)."""
-    return (
-        not isinstance(label, (bool, np.bool_))
-        and isinstance(label, (int, np.integer))
-        and int(label) == NOISE_LABEL
-    )
+__all__ = ["NOISE_LABEL", "ClusterResult", "EvaluationResult", "is_noise_label"]
 
 
 @dataclass

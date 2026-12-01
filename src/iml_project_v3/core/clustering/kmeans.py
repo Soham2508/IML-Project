@@ -113,23 +113,45 @@ import statistics
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
-from iml_project_v3.utils.contracts import ClusterResult
-from iml_project_v3.utils.statistics import summarize_per_seed
+from iml_project_v3.core.clustering.base import BaseClusterer
+from iml_project_v3.utils.labels import summarize_labels
+from iml_project_v3.utils.statistics import run_k_seed_sweep
 from iml_project_v3.utils.validation import (
     as_feature_matrix,
     check_choice,
     check_initial_centers,
     check_int,
     check_int_sequence,
+    check_n_clusters_for_samples,
     check_random_state,
     resolve_seed,
 )
+
+__all__ = [
+    "ALGORITHM_NAMES",
+    "CENTROID_FUNCTIONS",
+    "CENTROID_UPDATES",
+    "DISTANCES",
+    "OBJECTIVE_NAMES",
+    "VALID_INITS",
+    "VALID_METRICS",
+    "DistanceFn",
+    "KMeansClusterer",
+    "Point",
+    "Seeder",
+    "elbow_curve",
+    "manhattan",
+    "mean_centroid",
+    "median_centroid",
+    "objective_curve",
+    "random_points_seeder",
+    "squared_euclidean",
+]
 
 Point = list[float]
 
@@ -220,58 +242,33 @@ def _distinct_points(points: list[Point], n_clusters: int) -> list[tuple[float, 
     return distinct
 
 
+# The two assignment loops below are the hot path of the pure-Python algorithm,
+# so each metric gets its own loop with the distance accumulation inlined (a
+# function call per coordinate would make it several times slower).
+#
+# Every point starts from its previous cluster (cluster 0 on the first pass), so
+# the current best distance is usually small and most candidates are abandoned
+# after a few coordinates (partial sums never decrease). Ties go to the lowest
+# index: a candidate below the current best wins on ``<=``, one above it only
+# on ``<``.
+
+
 def _assign_sqeuclidean(
     points: list[Point],
     centroids: list[Point],
     prev_labels: list[int] | None,
 ) -> tuple[list[int], list[float]]:
-    """Inlined squared-Euclidean assignment with early-exit partial-sum pruning."""
-    if len(centroids) == 1:
-        c0 = centroids[0]
-        distances: list[float] = []
-        append_d = distances.append
-        for point in points:
-            total = 0.0
-            for a_j, b_j in zip(point, c0):
-                diff = a_j - b_j
-                total += diff * diff
-            append_d(total)
-        return [0] * len(points), distances
-
+    """Squared-Euclidean assignment with early-exit partial-sum pruning."""
     labels: list[int] = []
-    distances = []
+    distances: list[float] = []
     append_l = labels.append
     append_d = distances.append
     indexed = list(enumerate(centroids))
+    starts = prev_labels if prev_labels is not None else [0] * len(points)
 
-    if prev_labels is None:
-        c0 = centroids[0]
-        rest = indexed[1:]
-        for point in points:
-            best_k = 0
-            best_d = 0.0
-            for a_j, b_j in zip(point, c0):
-                diff = a_j - b_j
-                best_d += diff * diff
-            for k, centroid in rest:
-                total = 0.0
-                for a_j, b_j in zip(point, centroid):
-                    diff = a_j - b_j
-                    total += diff * diff
-                    if total >= best_d:
-                        break
-                else:
-                    if total < best_d:
-                        best_k = k
-                        best_d = total
-            append_l(best_k)
-            append_d(best_d)
-        return labels, distances
-
-    for point, best_k in zip(points, prev_labels):
-        c_prev = centroids[best_k]
+    for point, best_k in zip(points, starts):
         best_d = 0.0
-        for a_j, b_j in zip(point, c_prev):
+        for a_j, b_j in zip(point, centroids[best_k]):
             diff = a_j - b_j
             best_d += diff * diff
         for k, centroid in indexed:
@@ -285,9 +282,8 @@ def _assign_sqeuclidean(
                     if total > best_d:
                         break
                 else:
-                    if total <= best_d:
-                        best_k = k
-                        best_d = total
+                    best_k = k
+                    best_d = total
             else:
                 for a_j, b_j in zip(point, centroid):
                     diff = a_j - b_j
@@ -295,9 +291,8 @@ def _assign_sqeuclidean(
                     if total >= best_d:
                         break
                 else:
-                    if total < best_d:
-                        best_k = k
-                        best_d = total
+                    best_k = k
+                    best_d = total
         append_l(best_k)
         append_d(best_d)
     return labels, distances
@@ -308,50 +303,17 @@ def _assign_manhattan(
     centroids: list[Point],
     prev_labels: list[int] | None,
 ) -> tuple[list[int], list[float]]:
-    """Inlined Manhattan assignment with early-exit partial-sum pruning."""
-    if len(centroids) == 1:
-        c0 = centroids[0]
-        distances: list[float] = []
-        append_d = distances.append
-        for point in points:
-            total = 0.0
-            for a_j, b_j in zip(point, c0):
-                total += abs(a_j - b_j)
-            append_d(total)
-        return [0] * len(points), distances
-
+    """Manhattan assignment with early-exit partial-sum pruning (same rules as above)."""
     labels: list[int] = []
-    distances = []
+    distances: list[float] = []
     append_l = labels.append
     append_d = distances.append
     indexed = list(enumerate(centroids))
+    starts = prev_labels if prev_labels is not None else [0] * len(points)
 
-    if prev_labels is None:
-        c0 = centroids[0]
-        rest = indexed[1:]
-        for point in points:
-            best_k = 0
-            best_d = 0.0
-            for a_j, b_j in zip(point, c0):
-                best_d += abs(a_j - b_j)
-            for k, centroid in rest:
-                total = 0.0
-                for a_j, b_j in zip(point, centroid):
-                    total += abs(a_j - b_j)
-                    if total >= best_d:
-                        break
-                else:
-                    if total < best_d:
-                        best_k = k
-                        best_d = total
-            append_l(best_k)
-            append_d(best_d)
-        return labels, distances
-
-    for point, best_k in zip(points, prev_labels):
-        c_prev = centroids[best_k]
+    for point, best_k in zip(points, starts):
         best_d = 0.0
-        for a_j, b_j in zip(point, c_prev):
+        for a_j, b_j in zip(point, centroids[best_k]):
             best_d += abs(a_j - b_j)
         for k, centroid in indexed:
             if k == best_k:
@@ -363,18 +325,16 @@ def _assign_manhattan(
                     if total > best_d:
                         break
                 else:
-                    if total <= best_d:
-                        best_k = k
-                        best_d = total
+                    best_k = k
+                    best_d = total
             else:
                 for a_j, b_j in zip(point, centroid):
                     total += abs(a_j - b_j)
                     if total >= best_d:
                         break
                 else:
-                    if total < best_d:
-                        best_k = k
-                        best_d = total
+                    best_k = k
+                    best_d = total
         append_l(best_k)
         append_d(best_d)
     return labels, distances
@@ -519,46 +479,55 @@ def _lloyd(
 # ---------------------------------------------------------------------------
 
 
-class KMeansClusterer(BaseClusterer):
-    """K-Means (Lloyd's algorithm) in pure Python, producing a ``ClusterResult``."""
+class _BaseKMeans(BaseClusterer):
+    """Lloyd's algorithm shared by K-Means and K-Means++; subclasses choose the seeding.
+
+    Subclasses set ``_seeder`` and ``_algorithm_names`` and implement
+    ``_get_init_method_label``; K-Means also accepts explicit initial centroids
+    through ``_explicit_init``.
+    """
 
     _fitted_attributes = ("labels_", "cluster_centers_", "inertia_", "n_iter_")
-
-    # Overridden by K-Means++, which differs only in how the centroids are seeded.
-    _seeder = staticmethod(random_points_seeder)
-    _init_method_label: str = "random data points (MacQueen's second method, distinct rows)"
-    _algorithm_names: dict[str, str] = ALGORITHM_NAMES
+    _seeder: ClassVar[Seeder]
+    _algorithm_names: ClassVar[dict[str, str]]
 
     def __init__(
         self,
-        n_clusters: int = 3,
-        init: str | npt.ArrayLike = "random",
-        n_init: int = 1,
-        max_iter: int = 300,
-        metric: str = "sqeuclidean",
-        random_state: int | None = None,
+        n_clusters: int,
+        n_init: int,
+        max_iter: int,
+        metric: str,
+        random_state: int | None,
     ) -> None:
         self.n_clusters = check_int("n_clusters", n_clusters, min_value=1)
-        explicit = check_initial_centers(init, self.n_clusters, VALID_INITS)
-        self.init: str | list[Point] = explicit if isinstance(explicit, str) else explicit.tolist()
         self.n_init = check_int("n_init", n_init, min_value=1)
         self.max_iter = check_int("max_iter", max_iter, min_value=1)
         self.metric = check_choice("metric", metric, VALID_METRICS)
         self.random_state = check_random_state(random_state)
         self._reset_fit_state()
 
-    def get_params(self) -> dict[str, Any]:
-        """Return the constructor parameters as a plain dict."""
+    def _get_init_method_label(self) -> str:
+        """``metadata["init_method"]`` for a seeded (non-explicit) initialisation."""
+        raise NotImplementedError
+
+    def _explicit_init(self) -> list[Point] | None:
+        """Explicit starting centroids, or ``None`` to seed them with ``_seeder``."""
+        return None
+
+    def _lloyd_params(self) -> dict[str, Any]:
         return {
             "n_clusters": self.n_clusters,
-            "init": copy.deepcopy(self.init),
             "n_init": self.n_init,
             "max_iter": self.max_iter,
             "metric": self.metric,
             "random_state": self.random_state,
         }
 
-    def fit(self, X: npt.NDArray[np.float64]) -> KMeansClusterer:
+    def get_params(self) -> dict[str, Any]:
+        """Return the constructor parameters as a plain dict."""
+        return self._lloyd_params()
+
+    def fit(self, X: npt.NDArray[np.float64]) -> _BaseKMeans:
         """Cluster ``X`` (finite numeric, shape ``(n_samples, n_features)``).
 
         The timing covers the whole pure-Python algorithm (conversion of ``X``
@@ -568,22 +537,16 @@ class KMeansClusterer(BaseClusterer):
         self._reset_fit_state()
         X_valid = as_feature_matrix(X)
         n_samples, n_features = X_valid.shape
-
-        if self.n_clusters > n_samples:
-            raise ValueError(
-                f"n_clusters={self.n_clusters} is larger than n_samples={n_samples}."
-            )
-        explicit_init = not isinstance(self.init, str)
-        if explicit_init and len(self.init[0]) != n_features:
-            raise ValueError(
-                f"init has {len(self.init[0])} features but X has {n_features}."
-            )
+        self._validate_cluster_count(self.n_clusters, n_samples)
+        explicit = self._explicit_init()
+        if explicit is not None and len(explicit[0]) != n_features:
+            raise ValueError(f"init has {len(explicit[0])} features but X has {n_features}.")
 
         # The seed actually used is recorded, so a random_state=None run can be repeated.
         seed = resolve_seed(self.random_state)
         warnings_list: list[str] = []
         n_runs = self.n_init
-        if explicit_init and self.n_init > 1:
+        if explicit is not None and self.n_init > 1:
             n_runs = 1
             warnings_list.append(
                 f"n_init={self.n_init} ignored: explicit init centroids give "
@@ -596,10 +559,10 @@ class KMeansClusterer(BaseClusterer):
         start = time.perf_counter()
         points: list[Point] = X_valid.tolist()  # NumPy -> plain Python, once
         rng = random.Random(seed)
-        distinct = [] if explicit_init else _distinct_points(points, self.n_clusters)
+        distinct = [] if explicit is not None else _distinct_points(points, self.n_clusters)
         runs: list[_Run] = []
         for _ in range(n_runs):
-            initial = self.init if explicit_init else self._seeder(
+            initial = explicit if explicit is not None else self._seeder(
                 points, distinct, self.n_clusters, rng, distance
             )
             runs.append(_lloyd(points, initial, distance, centroid_of, self.max_iter))
@@ -618,45 +581,76 @@ class KMeansClusterer(BaseClusterer):
             warnings_list.append(
                 f"Only {summary.n_clusters} of {self.n_clusters} clusters are non-empty."
             )
-        centers = np.asarray(best.centroids, dtype=np.float64)
 
-        metadata: dict[str, Any] = {
-            "parameters": self.get_params(),
-            "backend": "own pure-Python implementation (no library in the algorithm)",
-            "n_samples": int(n_samples),
-            "n_features": int(n_features),
-            "cluster_sizes": summary.cluster_sizes,
-            "warnings": warnings_list,
-            "random_state_used": seed,
-            "init_method": "explicit" if explicit_init else self._init_method_label,
-            "metric": self.metric,
-            "centroid_update": CENTROID_UPDATES[self.metric],
-            "objective_name": OBJECTIVE_NAMES[self.metric],
-            "inertia": best.objective,
-            "objective_history": list(best.objective_history),
-            "n_iter": best.n_iter,
-            "converged": best.converged,
-            "empty_cluster_events": copy.deepcopy(best.empty_cluster_events),
-            "n_runs": n_runs,
-            "best_run_index": best_index,
-            "run_objectives": [run.objective for run in runs],
-            "cluster_centers": [list(c) for c in best.centroids],
-        }
-
-        self.labels_ = labels
-        self.cluster_centers_ = centers
+        self.cluster_centers_ = np.asarray(best.centroids, dtype=np.float64)
         self.inertia_ = float(best.objective)
         self.n_iter_ = best.n_iter
-        self._result = ClusterResult(
-            algorithm=self._algorithm_names[self.metric],
-            labels=labels.copy(),
-            memberships=None,
-            n_clusters=summary.n_clusters,
-            n_noise=0,
-            execution_time=float(elapsed),
-            metadata=metadata,
+        self._build_result(
+            self._algorithm_names[self.metric],
+            labels,
+            n_features=n_features,
+            backend="own pure-Python implementation (no library in the algorithm)",
+            execution_time=elapsed,
+            warnings=warnings_list,
+            summary=summary,
+            metadata={
+                "random_state_used": seed,
+                "init_method": "explicit" if explicit is not None else self._get_init_method_label(),
+                "metric": self.metric,
+                "centroid_update": CENTROID_UPDATES[self.metric],
+                "objective_name": OBJECTIVE_NAMES[self.metric],
+                "inertia": best.objective,
+                "objective_history": list(best.objective_history),
+                "n_iter": best.n_iter,
+                "converged": best.converged,
+                "empty_cluster_events": copy.deepcopy(best.empty_cluster_events),
+                "n_runs": n_runs,
+                "best_run_index": best_index,
+                "run_objectives": [run.objective for run in runs],
+                "cluster_centers": [list(c) for c in best.centroids],
+            },
         )
         return self
+
+
+class KMeansClusterer(_BaseKMeans):
+    """K-Means (Lloyd's algorithm) in pure Python, producing a ``ClusterResult``."""
+
+    _seeder = staticmethod(random_points_seeder)
+    _algorithm_names = ALGORITHM_NAMES
+
+    def __init__(
+        self,
+        n_clusters: int = 3,
+        init: str | npt.ArrayLike = "random",
+        n_init: int = 1,
+        max_iter: int = 300,
+        metric: str = "sqeuclidean",
+        random_state: int | None = None,
+    ) -> None:
+        super().__init__(n_clusters, n_init, max_iter, metric, random_state)
+        explicit = check_initial_centers(init, self.n_clusters, VALID_INITS)
+        self.init: str | list[Point] = explicit if isinstance(explicit, str) else explicit.tolist()
+
+    def _get_init_method_label(self) -> str:
+        return "random data points (MacQueen's second method, distinct rows)"
+
+    def _explicit_init(self) -> list[Point] | None:
+        return None if isinstance(self.init, str) else self.init
+
+    def get_params(self) -> dict[str, Any]:
+        """Return the constructor parameters as a plain dict."""
+        params = self._lloyd_params()
+        return {
+            "n_clusters": params.pop("n_clusters"),
+            "init": copy.deepcopy(self.init),
+            **params,
+        }
+
+    def fit(self, X: npt.NDArray[np.float64]) -> KMeansClusterer:
+        super().fit(X)
+        return self
+
 
 # ---------------------------------------------------------------------------
 # Label-free helper for choosing K
@@ -696,34 +690,26 @@ def objective_curve(
 ) -> dict[str, Any]:
     """``elbow_curve`` with a pluggable seeding (shared with K-Means++)."""
     k_list = check_int_sequence("k_values", k_values, min_value=1)
-    seed_list = check_int_sequence("seeds", seeds, min_value=0)
     max_iter = check_int("max_iter", max_iter, min_value=1)
     metric = check_choice("metric", metric, VALID_METRICS)
 
     X_valid = as_feature_matrix(X)
-    n_samples = X_valid.shape[0]
     largest_k = max(k_list)
-    if largest_k > n_samples:
-        raise ValueError(f"n_clusters={largest_k} is larger than n_samples={n_samples}.")
+    check_n_clusters_for_samples(largest_k, X_valid.shape[0])
     points: list[Point] = X_valid.tolist()
     distinct = _distinct_points(points, largest_k)
-
     distance = DISTANCES[metric]
     centroid_of = CENTROID_FUNCTIONS[metric]
 
-    per_k: list[list[float]] = []
-    for k in k_list:
-        objectives = []
-        for seed in seed_list:
-            initial = seeder(points, distinct, k, random.Random(seed), distance)
-            run = _lloyd(points, initial, distance, centroid_of, max_iter)
-            objectives.append(float(run.objective))
-        per_k.append(objectives)
+    def run(k: int, seed: int) -> dict[str, float]:
+        initial = seeder(points, distinct, k, random.Random(seed), distance)
+        return {"objective": _lloyd(points, initial, distance, centroid_of, max_iter).objective}
 
+    sweep = run_k_seed_sweep(k_list, seeds, run, ("objective",))
     return {
-        "k_values": k_list,
-        "seeds": seed_list,
+        "k_values": sweep.pop("k_values"),
+        "seeds": sweep.pop("seeds"),
         "metric": metric,
         "objective_name": OBJECTIVE_NAMES[metric],
-        **summarize_per_seed("objective", per_k),
+        **sweep,
     }
