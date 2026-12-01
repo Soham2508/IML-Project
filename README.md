@@ -57,16 +57,17 @@ The submission package follows the required organization:
     │       │   ├── analysis.py     # Parameter influence, DBSCAN search algorithms, FCM stopping rules, scalability
     │       │   ├── report_plots.py # Figures of a grid run
     │       │   ├── runner.py       # Orchestration of the clustering experiments and result files
-    │       │   └── dimensionality.py # PCA/Isomap analysis and clustering on the reduced data
+    │       │   ├── dimensionality.py # PCA/Isomap analysis and clustering on the reduced data
+    │       │   └── pca_comparison.py # Standalone comparison: own PCA vs sklearn PCA / IncrementalPCA / KernelPCA
     │       └── utils/              # Shared infrastructure (no algorithm logic)
     │           ├── contracts.py    # ClusterResult, EvaluationResult, noise label (-1)
     │           ├── validation.py   # Argument and feature-matrix checks used by every module
     │           ├── statistics.py   # NaN-aware mean/std and per-seed summaries
     │           ├── arff_reader.py  # Full data set loading
-    │           ├── preprocessing.py# Encoding, scaling, imputation, data set specifications
+    │           ├── preprocessing.py# Type inference, encoding, scaling, imputation, data set specs
     │           ├── visualization.py# ClusteringVisualizer (Matplotlib, headless)
     │           └── paths.py        # results/experiment_results_{N}
-    └── tests/v3/                   # Automated unit test suite (287 tests across 24 modules)
+    └── tests/v3/                   # Automated unit test suite (291 tests across 25 modules)
         ├── core/                   # Every clusterer, PCA, Isomap, base class and registry
         ├── experiments/            # Grids, execution, aggregation, analysis, evaluation, PCA/Isomap pipeline, runner
         ├── utils/                  # Reader, preprocessing, validation, statistics, contracts, paths, plots
@@ -102,7 +103,7 @@ The codebase follows modular, object-oriented design with single-responsibility 
 4. **`PreparedDataset` & `prepare_dataset` (`src/iml_project_v3/utils/preprocessing.py`)**:
 
    - Loads a complete data set, removes the class (kept only for evaluation after clustering) and applies **one preprocessing to every algorithm**: numeric attributes median-imputed and min-max scaled to [0, 1]; binary attributes as one 0/1 column; ordinal attributes as scaled ranks (or one-hot with `--encoding onehot`); other nominal attributes one-hot; categorical attributes mode-imputed.
-   - Provides a second view, `X_mixed` (numeric scaled + category codes), for K-Prototypes. Heart-Statlog's coded attributes (`sex`, `chest`, `thal`, …) are declared categorical in `DATASET_SPECS`.
+   - Provides a second view, `X_mixed` (numeric scaled + category codes), for K-Prototypes. Attribute types are not taken blindly from the ARFF header: `REAL`/numeric columns go through `infer_feature_type` (detecting binary 0/1 flags and low-cardinality integer codes such as Heart-Statlog's `sex`, `chest`, `thal`, …), with explicit `DatasetSpec` overrides (e.g. keeping `number_of_major_vessels` numeric as a count).
 5. **Experiment pipeline (`src/iml_project_v3/experiments/`)**:
 
    - `grids.py` defines every parameter grid; `execution.py` fits and evaluates each configuration; `aggregation.py` averages over seeds and selects the best configuration by an internal criterion only (class labels are never used to choose parameters); `analysis.py` and `report_plots.py` produce the analysis tables and figures; `runner.py` orchestrates them and writes the result files; `dimensionality.py` runs the PCA/Isomap study.
@@ -190,9 +191,12 @@ deactivate
      - `pca`: PCA (own implementation) and Isomap analysis, and clustering on the reduced data;
      - `all`: `cluster` followed by `pca` in the same output folder;
      - `single`: one algorithm with explicit parameters.
-2. **Automated Test Suite Entry Point:**
+2. **PCA Variant Comparison Entry Point (Optional, Session 4 Slide 12):**
+   - **Command:** `PYTHONPATH=src python -m iml_project_v3.experiments.pca_comparison --output-dir results/experiment_results_1`
+   - **Purpose:** Standalone module comparing the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png`.
+3. **Automated Test Suite Entry Point:**
    - **Command:** `python -m unittest discover -s tests/v3 -t .`
-   - **Purpose:** Executes 287 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, plots and command-line interface.
+   - **Purpose:** Executes 291 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
 
 ---
 
@@ -365,7 +369,7 @@ In addition to the exported files, each run prints directly to standard output:
 
 ## Running Unit Tests
 
-The project includes an automated test suite with 287 Work 3 unit tests verifying the clustering algorithms (hand-calculated updates, monotone objectives, seeding probabilities), PCA (against scikit-learn), Isomap, evaluation metrics, preprocessing, the experiment pipeline, plots and the command-line interface.
+The project includes an automated test suite with 291 Work 3 unit tests verifying the clustering algorithms (hand-calculated updates, monotone objectives, seeding probabilities), PCA (against scikit-learn), Isomap, evaluation metrics, preprocessing, the experiment pipeline, plots and the command-line interface.
 
 To run all Work 3 unit tests from the root `code/` folder:
 

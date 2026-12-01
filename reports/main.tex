@@ -1,0 +1,138 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=ubblue,citecolor=ubblue,urlcolor=ubblue,plainpages=false,pdfpagelabels]{hyperref}
+\urlstyle{tt}
+
+% Institutional palette
+\definecolor{ubblue}{RGB}{0,70,135}
+\definecolor{ublight}{RGB}{235,243,250}
+\definecolor{codebg}{RGB}{247,248,250}
+\definecolor{rulegray}{RGB}{180,190,200}
+
+\graphicspath{{figures/}}
+
+% Typography & spacing
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{1.5em}
+\setlist[itemize]{nosep,leftmargin=1.5em,topsep=3pt}
+\setlist[enumerate]{nosep,leftmargin=1.5em,topsep=3pt}
+\renewcommand{\arraystretch}{1.12}
+
+% Section styling
+\titleformat{\section}{\large\bfseries\color{ubblue}}{\thesection}{0.6em}{}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{ubblue!85!black}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.55em}
+\titlespacing*{\subsection}{0pt}{0.85em}{0.35em}
+\titlespacing*{\subsubsection}{0pt}{0.6em}{0.25em}
+
+% Captions
+\captionsetup{font=small,labelfont={bf,color=ubblue},margin=0.4cm}
+\captionsetup[sub]{font=footnotesize,labelfont=bf}
+
+% Header / Footer for body pages
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gray}Clustering and Visualization Analysis}
+\fancyhead[R]{\small\color{gray}Introduction to Machine Learning (2026--2027)}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Helper macros
+\newcommand{\alg}[1]{\texorpdfstring{\textsc{#1}}{#1}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\pmval}[2]{$#1 \pm #2$}
+
+\begin{document}
+
+% ============================================================================
+% COVER PAGE (Excluded from the 24-page body limit)
+% ============================================================================
+\pagenumbering{Alph}
+\begin{titlepage}
+  \thispagestyle{empty}
+  \centering
+  \vspace*{1.2cm}
+  {\Large\bfseries\color{ubblue} Master in Artificial Intelligence (UPC $\cdot$ UB $\cdot$ URV)\par}
+  \vspace{0.35cm}
+  {\large Faculty of Mathematics and Informatics --- Universitat de Barcelona\par}
+  \vspace{0.25cm}
+  {\normalsize Course: Introduction to Machine Learning (2026--2027)\par}
+
+  \vspace{2.2cm}
+  \rule{\linewidth}{1.6pt}\\[0.55cm]
+  {\huge\bfseries\color{ubblue} Clustering and Visualization Analysis\par}
+  \vspace{0.35cm}
+  {\large\itshape Comparative Empirical Evaluation of Density-Based, Hierarchical, Partitional, Mixed-Type, and Fuzzy Clustering Algorithms with PCA and Isomap\par}
+  \vspace{0.3cm}
+  \rule{\linewidth}{1.6pt}
+
+  \vspace{2.2cm}
+  \begin{minipage}{0.82\linewidth}
+    \centering
+    {\large\bfseries Group Members\par}
+    \vspace{0.55cm}
+    \begin{tabular}{@{}l@{\hspace{2.5cm}}l@{}}
+      Soham Chakraborty & Luis David Landicho Antonio \\[0.35em]
+      Bhavan Mullur Gopal & Vinay Narayanappa \\
+    \end{tabular}
+  \end{minipage}
+
+  \vspace{1.8cm}
+  {\normalsize \textbf{Instructor:} Dr.~Maria Salam\'o Llorente\par}
+  \vspace{0.3cm}
+  {\normalsize \textbf{Datasets:} Contraceptive Method Choice (\code{cmc}), \code{TAO-Grid}, and \code{Heart-Statlog}\par}
+  \vspace{0.3cm}
+  {\normalsize \textbf{Submission Date:} November 30, 2026\par}
+
+  \vfill
+\end{titlepage}
+
+% ============================================================================
+% TABLE OF CONTENTS (Excluded from the 24-page body limit)
+% ============================================================================
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+
+% ============================================================================
+% MAIN BODY (Strictly within the 24-page single-column limit)
+% ============================================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{sections/01_introduction}
+\input{sections/02_algorithms_implementation}
+\input{sections/03_clustering_results_per_dataset}
+\input{sections/04_clustering_synthesis}
+\input{sections/05_dimensionality_visualization}
+\input{sections/06_reproducibility_conclusions}
+
+% ============================================================================
+% REFERENCES (Excluded from the 24-page body limit)
+% ============================================================================
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

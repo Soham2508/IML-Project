@@ -1,0 +1,74 @@
+[
+  {
+    "dataset": "heart-statlog",
+    "method": "Own PCA (covariance)",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": 0.9162001776716654,
+    "reconstruction_mse": 0.011665222901638744,
+    "max_abs_projection_diff_vs_own": 0.0,
+    "max_abs_eigenvalue_diff_vs_own": 0.0,
+    "pairwise_dist_corr": 0.9780786433843771,
+    "execution_time": 0.0003933000007236842
+  },
+  {
+    "dataset": "heart-statlog",
+    "method": "sklearn PCA",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": 0.9162001776716653,
+    "reconstruction_mse": 0.011665222901638744,
+    "max_abs_projection_diff_vs_own": 6.089573290068984e-14,
+    "max_abs_eigenvalue_diff_vs_own": 6.661338147750939e-16,
+    "pairwise_dist_corr": 0.9780786433843772,
+    "execution_time": 0.0007783000000927132
+  },
+  {
+    "dataset": "heart-statlog",
+    "method": "IncrementalPCA (batch=67)",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": 0.9118549679939173,
+    "reconstruction_mse": 0.011957892103995027,
+    "max_abs_projection_diff_vs_own": 1.566644250812657,
+    "max_abs_eigenvalue_diff_vs_own": 0.008543874474170335,
+    "pairwise_dist_corr": 0.9808322078778159,
+    "execution_time": 0.0020702000001620036
+  },
+  {
+    "dataset": "heart-statlog",
+    "method": "KernelPCA (linear)",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": NaN,
+    "reconstruction_mse": 0.1598262687843938,
+    "max_abs_projection_diff_vs_own": 1.504352198367087e-14,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9780786433843772,
+    "execution_time": 0.022294599999440834
+  },
+  {
+    "dataset": "heart-statlog",
+    "method": "KernelPCA (rbf)",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": NaN,
+    "reconstruction_mse": 0.061510935500478335,
+    "max_abs_projection_diff_vs_own": 1.2405536799184107,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9691216475448181,
+    "execution_time": 0.02040370000031544
+  },
+  {
+    "dataset": "heart-statlog",
+    "method": "KernelPCA (poly)",
+    "n_features": 22,
+    "n_components": 10,
+    "retained_variance": NaN,
+    "reconstruction_mse": 0.026327020846192522,
+    "max_abs_projection_diff_vs_own": 0.9290125606906953,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9716253464848181,
+    "execution_time": 0.020594199999322882
+  }
+]

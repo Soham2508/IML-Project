@@ -8,6 +8,7 @@ import pandas as pd
 from iml_project_v3.utils.preprocessing import (
     DatasetSpec,
     encode_frame,
+    infer_feature_type,
     prepare_dataset,
 )
 
@@ -79,9 +80,43 @@ class EncodeFrameTests(unittest.TestCase):
             encode_frame(frame, types, SPEC, "binary")
         with self.assertRaises(ValueError):
             encode_frame(frame, types, DatasetSpec("x", categorical=("missing",)))
+        with self.assertRaises(ValueError):
+            encode_frame(frame, types, DatasetSpec("x", categorical=("code",), numeric=("code",)))
         frame.loc[0, "class"] = np.nan
         with self.assertRaises(ValueError):
             encode_frame(frame, types, SPEC)
+
+
+class TypeInferenceTests(unittest.TestCase):
+    def test_infer_feature_type(self) -> None:
+        self.assertEqual(infer_feature_type(pd.Series([0.5, 1.25, 3.0]))[0], "numeric")
+        self.assertEqual(infer_feature_type(pd.Series([0.0, 1.0, 1.0, np.nan]))[0], "nominal")
+        self.assertEqual(infer_feature_type(pd.Series(["a", "b"]))[0], "nominal")
+        self.assertEqual(infer_feature_type(pd.Series([np.nan, np.nan]))[0], "numeric")
+        codes = pd.Series([1.0, 2.0, 3.0, 4.0] * 25)  # 100 rows, 4 integer levels
+        self.assertEqual(infer_feature_type(codes)[0], "nominal")
+        self.assertEqual(infer_feature_type(pd.Series([1.0, 2.0, 3.0, 4.0]))[0], "numeric")
+        ages = pd.Series(np.arange(20, 80, dtype=float))
+        self.assertEqual(infer_feature_type(ages)[0], "numeric")
+
+    def test_declared_numeric_codes_become_categorical(self) -> None:
+        frame = pd.DataFrame(
+            {
+                "measure": np.linspace(0.0, 1.0, 100),
+                "flag": [0.0, 1.0] * 50,
+                "code": [1.0, 2.0, 3.0, 4.0] * 25,
+                "count": [0.0, 1.0, 2.0, 3.0] * 25,
+                "class": ["a", "b"] * 50,
+            }
+        )
+        types = ["numeric"] * 4 + ["nominal"]
+        data = encode_frame(frame, types, DatasetSpec("x", numeric=("count",)))
+        self.assertEqual(data.categorical_indices, [1, 2])
+        roles = data.info["attribute_roles"]
+        self.assertEqual(roles, {"measure": "numeric", "flag": "binary", "code": "one-hot",
+                                 "count": "numeric"})
+        self.assertIn("override", data.info["type_inference"]["count"])
+        self.assertIn("inferred", data.info["type_inference"]["code"])
 
 
 class RealDatasetTests(unittest.TestCase):
@@ -95,6 +130,9 @@ class RealDatasetTests(unittest.TestCase):
         self.assertEqual(len(heart.categorical_indices), 7)
         self.assertEqual(heart.info["attribute_roles"]["sex"], "binary")
         self.assertEqual(heart.info["attribute_roles"]["chest"], "one-hot")
+        self.assertEqual(heart.info["attribute_roles"]["thal"], "one-hot")
+        self.assertEqual(heart.info["attribute_roles"]["number_of_major_vessels"], "numeric")
+        self.assertEqual(heart.info["attribute_roles"]["oldpeak"], "numeric")
         grid = prepare_dataset("grid")
         self.assertEqual(grid.X.shape, (1888, 2))
         self.assertEqual(grid.categorical_indices, [])

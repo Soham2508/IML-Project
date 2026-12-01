@@ -20,9 +20,16 @@ PCA and Isomap)
     numeric attributes as above and categorical attributes as integer level
     codes 0..m-1; ``categorical_indices`` lists the categorical columns.
 
-Which attributes are categorical comes from the ARFF header (nominal
-attributes) plus ``DatasetSpec.categorical``: Heart-Statlog stores its coded
-attributes (sex, chest pain type, ...) as REAL, but they are categorical.
+Attribute types are not taken blindly from the ARFF header: Heart-Statlog, for
+example, declares every attribute REAL although sex, chest pain type, thal, ...
+are integer codes. The role of each attribute is decided in this order:
+
+1. ``DatasetSpec.numeric`` / ``DatasetSpec.categorical`` / ``DatasetSpec.ordinal``
+   (explicit, documented overrides);
+2. ARFF nominal attributes stay categorical (the header enumerates their levels);
+3. REAL/NUMERIC/INTEGER attributes go through :func:`infer_feature_type`, which
+   looks at the values (fractional values, 0/1 flags, low-cardinality integer
+   codes). The rationale per attribute is kept in ``info["type_inference"]``.
 """
 
 from __future__ import annotations
@@ -41,11 +48,12 @@ VALID_ENCODINGS = ("ordinal", "onehot")
 
 @dataclass(frozen=True)
 class DatasetSpec:
-    """Attribute roles that the ARFF header does not state."""
+    """Explicit attribute roles that override the header and the type inference."""
 
     name: str
     categorical: tuple[str, ...] = ()
     ordinal: tuple[str, ...] = ()
+    numeric: tuple[str, ...] = ()
     description: str = ""
 
 
@@ -62,19 +70,59 @@ DATASET_SPECS: dict[str, DatasetSpec] = {
     ),
     "heart-statlog": DatasetSpec(
         "heart-statlog",
-        categorical=(
-            "sex",
-            "chest",
-            "fasting_blood_sugar",
-            "resting_electrocardiographic_results",
-            "exercise_induced_angina",
-            "slope",
-            "thal",
-        ),
-        description="Heart-Statlog: 6 numeric + 7 coded categorical attributes (stored as REAL), "
-        "270 rows, 2 classes. Mixed.",
+        # The coded categorical attributes (sex, chest, ...) are found by the type
+        # inference. ``number_of_major_vessels`` (0-3 vessels coloured by
+        # fluoroscopy) looks like a low-cardinality code but is a count.
+        numeric=("number_of_major_vessels",),
+        description="Heart-Statlog: 6 numeric + 7 coded categorical attributes (all declared "
+        "REAL, types inferred), 270 rows, 2 classes. Mixed.",
     ),
 }
+
+
+def infer_feature_type(series: pd.Series) -> tuple[str, str]:
+    """Infer whether an attribute is ``"numeric"`` or ``"nominal"`` from its values.
+
+    Returns ``(type, rationale)``. Rules, in order:
+    non-numeric strings → nominal; any fractional value → numeric; values in
+    {0, 1} → nominal (binary flag); at least 20 rows, at most 6 distinct integer
+    values spanning at most 10 and fewer than 5 % distinct values → nominal
+    (integer code); otherwise numeric (integer measurement or count).
+    """
+    non_null = series.dropna()
+    if non_null.empty:
+        return "numeric", "all values missing, defaulting to numeric"
+    if pd.api.types.is_bool_dtype(series.dtype):
+        return "nominal", "boolean values"
+
+    values = pd.to_numeric(non_null, errors="coerce")
+    if values.isna().any():
+        return "nominal", "non-numeric values"
+    values = values.to_numpy(np.float64)
+
+    if not np.all(np.isclose(values, np.round(values))):
+        return "numeric", "fractional values"
+
+    levels = np.unique(values)
+    n_levels, n_rows = len(levels), len(values)
+    value_range = float(levels[-1] - levels[0])
+    if set(levels.tolist()) <= {0.0, 1.0}:
+        return "nominal", f"binary 0/1 flag ({n_levels} levels)"
+    if n_rows >= 20 and n_levels <= 6 and value_range <= 10.0 and n_levels / n_rows < 0.05:
+        return "nominal", f"low-cardinality integer code ({n_levels} levels, range {value_range:g})"
+    return "numeric", f"integer measurement/count ({n_levels} levels)"
+
+
+def _resolve_type(name: str, declared: str, column: pd.Series, spec: DatasetSpec) -> tuple[str, str]:
+    """Role of one attribute: spec override, then ARFF nominal, then inference."""
+    if name in spec.numeric:
+        return "numeric", "DatasetSpec.numeric override"
+    if name in spec.categorical or name in spec.ordinal:
+        return "nominal", "DatasetSpec categorical/ordinal override"
+    if declared == "nominal":
+        return "nominal", "declared nominal in the ARFF header"
+    kind, reason = infer_feature_type(column)
+    return kind, f"inferred ({reason}); declared {declared}"
 
 
 @dataclass
@@ -166,15 +214,23 @@ def encode_frame(
     if frame.shape[1] < 2:
         raise ValueError("The table needs at least one attribute and the class column.")
     attributes = list(frame.columns[:-1])
-    unknown = (set(spec.categorical) | set(spec.ordinal)) - set(attributes)
+    if len(attribute_types) < len(attributes):
+        raise ValueError("attribute_types must give a type for every attribute.")
+    unknown = (set(spec.categorical) | set(spec.ordinal) | set(spec.numeric)) - set(attributes)
     if unknown:
         raise ValueError(f"DatasetSpec names unknown attributes: {sorted(unknown)}")
+    conflicting = set(spec.numeric) & (set(spec.categorical) | set(spec.ordinal))
+    if conflicting:
+        raise ValueError(f"DatasetSpec marks attributes both numeric and categorical: {sorted(conflicting)}")
     y, class_names = _encode_class(frame)
 
     encoded: list[_EncodedAttribute] = []
     categorical_indices: list[int] = []
-    for position, (name, kind) in enumerate(zip(attributes, attribute_types)):
-        if kind == "nominal" or name in spec.categorical or name in spec.ordinal:
+    type_inference: dict[str, str] = {}
+    for position, (name, declared) in enumerate(zip(attributes, attribute_types)):
+        kind, reason = _resolve_type(name, str(declared).lower(), frame[name], spec)
+        type_inference[name] = reason
+        if kind == "nominal":
             keep_order = encoding == "ordinal" and name in spec.ordinal
             encoded.append(_encode_categorical(name, frame[name], keep_order))
             categorical_indices.append(position)
@@ -194,6 +250,7 @@ def encode_frame(
         info={
             "class_attribute": frame.columns[-1],
             "attribute_roles": {name: a.role for name, a in zip(attributes, encoded)},
+            "type_inference": type_inference,
             "n_missing": int(frame[attributes].isna().sum().sum()),
             "description": spec.description,
         },

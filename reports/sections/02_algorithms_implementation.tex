@@ -1,0 +1,93 @@
+\section{Algorithms, Implementation Decisions, and Experimental Setup}
+\label{sec:algorithms}
+
+All six clustering algorithms share a uniform experimental interface returning discrete cluster labels (with density-based noise encoded as $-1$), optional fuzzy membership matrices, and wall-clock execution times. Table~\ref{tab:algorithms} summarizes each algorithm's implementation basis, input representation, explored hyperparameter space, and seeding protocol across the 7{,}375 experimental runs.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Summary of the six clustering algorithms, implementation provenance, input representation, explored hyperparameter grids, and seeding protocol across all three datasets (7{,}375 total runs).}
+  \label{tab:algorithms}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\linewidth}{@{}l l c >{\raggedright\arraybackslash}X c@{}}
+    \toprule
+    \textbf{Algorithm} & \textbf{Implementation} & \textbf{View} & \textbf{Hyperparameter Grid} & \textbf{Seeds} \\
+    \midrule
+    \alg{DBSCAN} & scikit-learn & $\mathbf{X}$ &
+      \textbf{Metric:} Euclidean, Manhattan, Cosine;\newline
+      \textbf{Neighborhood:} $\text{minPts} \in \{3, 5, 10, 20\}$, $\varepsilon$ from $k$-dist.\ quantiles $\{0.10, 0.25, 0.50, 0.75, 0.90, 0.95\}$;\newline
+      \textbf{Search:} \code{auto}, \code{ball\_tree}, \code{kd\_tree}, \code{brute}
+      & 1 (det.) \\
+    \addlinespace[4pt]
+    \alg{BIRCH} & scikit-learn & $\mathbf{X}$ &
+      \textbf{CF-Tree:} $\text{threshold} \in \{0.05, 0.1, 0.2, 0.3, 0.5\}$, branching factor $B \in \{10, 25, 50\}$;\newline
+      \textbf{Global step:} $K \in \{\text{None}, 2, 3, 4, 5, 6, 8\}$
+      & 1 (det.) \\
+    \addlinespace[4pt]
+    \alg{K-Means} & Own (pure Python) & $\mathbf{X}$ &
+      \textbf{Clusters:} $K \in \{2, \dots, 10\}$; random distinct seeds;\newline
+      \textbf{Metric:} sq.\ Euclidean (mean), Manhattan (median)
+      & 10 \\
+    \addlinespace[4pt]
+    \alg{K-Means++} & Own (pure Python) & $\mathbf{X}$ &
+      \textbf{Clusters:} $K \in \{2, \dots, 10\}$; $D^2$ / $D^1$ seeding;\newline
+      \textbf{Metric:} sq.\ Euclidean (mean), Manhattan (median)
+      & 10 \\
+    \addlinespace[4pt]
+    \alg{K-Prototypes} & Own (NumPy) & $\mathbf{X}_{\text{mixed}}$ &
+      \textbf{Clusters:} $K \in \{2, \dots, 10\}$;\newline
+      \textbf{Weight:} $\gamma \in \{\text{mean }\sigma_{\text{num}}, 0.1, 0.5, 1.0\}$
+      & 10 \\
+    \addlinespace[4pt]
+    \alg{Fuzzy C-Means} & Own (NumPy) & $\mathbf{X}$ &
+      \textbf{Main grid:} $C \in \{2, \dots, 10\}$, $m \in \{1.5, 2.0, 2.5, 3.0\}$;\newline
+      \textbf{Init:} random memberships, random centers;\newline
+      \textbf{Stopping ($m{=}2$):} $\{\text{centers}, \text{memberships}, \text{objective}\} \times \{10^{-3}, 10^{-5}, 10^{-7}\}$
+      & 10 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Density-Based and Hierarchical Methods (\alg{DBSCAN} and \alg{BIRCH})}
+
+\paragraph{\alg{DBSCAN}~\citep{ester1996dbscan}.}
+Evaluated using \code{sklearn.cluster.DBSCAN}~\citep{pedregosa2011sklearn}, respecting metric and search-algorithm compatibility (Cosine distance is incompatible with \code{kd\_tree} and \code{ball\_tree}, restricting it to \code{auto} and \code{brute}). Because effective neighborhood radii $\varepsilon$ depend strongly on both dimensionality and distance metric, candidate $\varepsilon$ values are selected in a purely label-free manner from quantiles of the sorted $k$-distance curve ($k=\text{minPts}$). Across \code{cmc}, \code{TAO-Grid}, and \code{Heart-Statlog}, this yields 240, 100, and 240 valid configurations, respectively (fewer distinct positive quantiles arise on the regular 2D lattice of \code{TAO-Grid}).
+
+\paragraph{\alg{BIRCH}~\citep{zhang1996birch}.}
+Evaluated using \code{sklearn.cluster.Birch}. \alg{BIRCH} incrementally constructs a height-balanced Clustering Feature (CF) tree summarizing each subcluster by $(N, \text{LS}, \text{SS})$ in $O(n)$ time (Phase~1), governed by the leaf radius \code{threshold} and maximum node capacity \code{branching\_factor}, followed by optional agglomerative clustering over the leaf centroids when $K$ is specified (Phase~2). We sweep all 105 combinations of threshold, branching factor, and $K$ (including $K=\text{None}$ to examine unmerged CF leaves).
+
+\subsection{Own Partitional Implementations (\alg{K-Means} and \alg{K-Means++})}
+
+\paragraph{Pure-Python \alg{K-Means}~\citep{lloyd1982kmeans,macqueen1967kmeans}.}
+Lloyd's algorithm is implemented from scratch using only Python's standard library (without \code{scikit-learn} or external numerical routines inside the algorithm). Initial centroids are drawn uniformly without replacement from \emph{distinct} data points (MacQueen's second method), preventing duplicate initial centers on datasets containing repeated observations such as \code{cmc}. Empty clusters are refilled by reassigning the observation farthest from its current centroid (a move that never increases the objective), and iteration terminates when no assignment changes (exact centroid invariance) or at a cap of 300 iterations.
+
+\paragraph{Theoretical appropriateness of the centroid update for Manhattan distance.}
+Under standard squared Euclidean distance ($\sum_j (x_{ij}-c_{kj})^2$), setting the gradient of the cluster sum of squared errors (SSE) to zero yields the per-feature arithmetic \emph{mean}, guaranteeing monotone descent of SSE. To study sensitivity to the dissimilarity metric, we also evaluate Manhattan ($L_1$) distance ($\sum_j |x_{ij}-c_{kj}|$). Crucially, the \emph{mean} is \textbf{not} theoretically appropriate for $L_1$ distance because it minimizes squared rather than absolute deviations and can fail to decrease the $L_1$ objective. Instead, the exact minimizer of $\sum_{i \in C_k} |x_{ij} - c_{kj}|$ is the per-feature \emph{median}~\citep{bradley1997kmedians}. Our implementation therefore pairs Manhattan distance with the exact per-feature median update (K-Medians), preserving monotone convergence.
+
+\paragraph{Pure-Python \alg{K-Means++}~\citep{arthur2007kmeanspp}.}
+Implemented from scratch to mitigate initialization sensitivity in basic \alg{K-Means}. After selecting the first centroid uniformly at random, each subsequent centroid is sampled with probability proportional to $D(\mathbf{x})^2$ (squared Euclidean) or $D(\mathbf{x})$ (Manhattan, matching Arthur \& Vassilvitskii's $D^\ell$ weighting for $\ell=1$), where $D(\mathbf{x})$ is the distance to the nearest previously chosen center. All assignment, centroid-update, empty-cluster, and stopping logic is identical to our \alg{K-Means} implementation, so direct comparisons isolate the exact effect of careful seeding.
+
+\subsection{Own Mixed-Type and Fuzzy Implementations (\alg{K-Prototypes} and \alg{FCM})}
+
+\paragraph{\alg{K-Prototypes}~\citep{huang1997kprototypes}.}
+Implemented from scratch using NumPy matrix operations. Each cluster prototype $\mathbf{Q}_k$ combines numerical means and categorical modes, minimizing Huang's mixed dissimilarity:
+\begin{equation}
+  d_2(\mathbf{x}, \mathbf{Q}_k) = \sum_{j \in \mathcal{N}} (x_j - q_{kj})^2 + \gamma \sum_{j \in \mathcal{C}} \delta(x_j, q_{kj}), \qquad \delta(a,b) = \mathbb{I}[a \neq b].
+\end{equation}
+Following Huang (1997, Section~3), prototypes are updated incrementally during online allocation and reallocation passes using per-cluster numeric sums and categorical frequency tables (retaining the current mode on ties to avoid oscillation, and forbidding moves that empty singleton clusters). When $\gamma$ is left automatic, it defaults to the mean standard deviation of the scaled numeric attributes as suggested by Huang; we additionally test fixed weights $\gamma \in \{0.1, 0.5, 1.0\}$. Key limitations include sensitivity to initial prototypes and object presentation order during online reallocation, tuning of $\gamma$, and equal weighting of all categorical mismatches.
+
+\paragraph{Original \alg{Fuzzy C-Means}~\citep{bezdek1981fcm,bezdek1984fcm}.}
+Implemented from scratch in NumPy. \alg{FCM} minimizes $J_m(\mathbf{U}, \mathbf{V}) = \sum_{i=1}^n \sum_{j=1}^C u_{ij}^m \|\mathbf{x}_i - \mathbf{v}_j\|^2$ with fuzzifier $m > 1$ via Bezdek's alternating optimization updates:
+\begin{equation}
+  u_{ij} = \left[\sum_{l=1}^C \left(\frac{\|\mathbf{x}_i - \mathbf{v}_j\|^2}{\|\mathbf{x}_i - \mathbf{v}_l\|^2}\right)^{\frac{1}{m-1}}\right]^{-1}, \qquad
+  \mathbf{v}_j = \frac{\sum_{i=1}^n u_{ij}^m \mathbf{x}_i}{\sum_{i=1}^n u_{ij}^m},
+\end{equation}
+resolving zero-distance singularities by assigning uniform membership $1/q$ across the $q$ coinciding centers. Applying standard \alg{FCM} to the scaled numeric representation $\mathbf{X}$ places it in the exact same feature space as \alg{K-Means}, \alg{BIRCH}, and \alg{DBSCAN}, allowing direct comparison against native mixed-type \alg{K-Prototypes}. We evaluate both random membership initialization (Bezdek~1981) and random distinct data-point centers, three stopping criteria---maximum center shift $\max|\mathbf{V}_t - \mathbf{V}_{t-1}| \le \epsilon$, maximum membership shift $\max|\mathbf{U}_t - \mathbf{U}_{t-1}| \le \epsilon$, and relative objective change $|J_{t-1}-J_t|/J_{t-1} \le \epsilon$---and three soft-partition validity indices: Partition Coefficient ($\text{PC} \in [1/C,1]$, higher is better), Partition Entropy ($\text{PE} \in [0,\ln C]$, lower is better), and Xie--Beni index ($\text{XB}$, lower is better)~\citep{xie1991xb}.
+
+\subsection{Evaluation Metrics and Label-Free Model Selection}
+\label{sec:eval_protocol}
+
+Every clustering run is evaluated using three \textbf{internal metrics}---Silhouette Coefficient~\citep{rousseeuw1987silhouette} (higher is better), Davies--Bouldin Index (DBI)~\citep{davies1979dbi} (lower is better), and Calinski--Harabasz Index (CH)~\citep{calinski1974ch} (higher is better)---and three post-hoc \textbf{external metrics}---Adjusted Rand Index (ARI)~\citep{hubert1985ari}, Purity, and pairwise F-measure---together with confusion matrices against true classes. For stochastic algorithms, every configuration is repeated across 10 random seeds ($0,\dots,9$), reporting mean and population standard deviation.
+
+To select each algorithm's best configuration \textbf{strictly without class labels}, we maximize mean Silhouette subject to two interpretability constraints: $2 \le K \le 15$ (preventing degenerate 1-cluster solutions or micro-fragmented \alg{BIRCH} leaves with hundreds of clusters) and noise fraction $\le 30\%$ (preventing \alg{DBSCAN} from inflating Silhouette by discarding most observations as outliers). Exact ties (e.g., identical partitions across \alg{DBSCAN} search trees or across $\gamma$ on purely numeric data) are broken deterministically by parameter ordering.
