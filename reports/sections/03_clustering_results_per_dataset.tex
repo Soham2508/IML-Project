@@ -10,7 +10,7 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \begin{table}[htbp]
   \centering
-  \caption{Best clustering configurations on \code{cmc} ($n=1{,}473$, $d=12$, 3 classes), selected by mean Silhouette (eligibility: $2 \le K \le 15$, noise $\le 30\%$). Seeded methods report $\text{mean} \pm \text{std}$ over 10 seeds.}
+  \caption{Best clustering configurations on \code{cmc} ($n=1{,}473$, $d=12$, 3 classes), selected by mean Silhouette (eligibility: $2 \le K \le 15$, noise $\le 30\%$). Seeded methods report $\text{mean} \pm \text{std}$ over 10 seeds. \alg{DBSCAN}'s Silhouette and DBI are computed on its 72.2\% non-noise points only.}
   \label{tab:best_cmc}
   \setlength{\tabcolsep}{3.5pt}
   \resizebox{\linewidth}{!}{%
@@ -31,22 +31,17 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \begin{figure}[htbp]
   \centering
-  \begin{subfigure}[b]{0.32\linewidth}
+  \begin{subfigure}[b]{0.48\linewidth}
     \includegraphics[width=\linewidth]{cmc/k_selection_silhouette.png}
     \caption{Silhouette vs.\ $K$/$C$}
     \label{fig:cmc_ksil}
   \end{subfigure}\hfill
-  \begin{subfigure}[b]{0.32\linewidth}
+  \begin{subfigure}[b]{0.48\linewidth}
     \includegraphics[width=\linewidth]{cmc/dbscan_k_distance.png}
     \caption{DBSCAN $k$-distance curve}
     \label{fig:cmc_kdist}
-  \end{subfigure}\hfill
-  \begin{subfigure}[b]{0.32\linewidth}
-    \includegraphics[width=\linewidth]{cmc/birch_silhouette.png}
-    \caption{BIRCH threshold \& $K$}
-    \label{fig:cmc_birch}
   \end{subfigure}
-  \caption{Hyperparameter selection diagnostics on \code{cmc}. (a)~Centroid/fuzzy methods peak sharply at $K=3$ before declining; \alg{K-Prototypes} scores lower on Euclidean Silhouette because it optimizes mixed Hamming+Euclidean cost. (b)~Stepped plateaus in the $k$-distance curve reflect discrete combinations of binary/one-hot attributes. (c)~\alg{BIRCH} reaches maximum Silhouette at $K=4$ and \code{threshold}=0.2.}
+  \caption{Hyperparameter selection diagnostics on \code{cmc}. (a)~Centroid/fuzzy methods score highest at $K=3$, but for \alg{K-Means} the gap to $K=4$ ($0.359 \pm 0.048$ vs.\ $0.352 \pm 0.016$) is within one seed standard deviation (Figure~\ref{fig:kmeans_k}); \alg{K-Prototypes} scores lower on Euclidean Silhouette because it optimizes mixed Hamming+Euclidean cost. (b)~Stepped plateaus in the $k$-distance curve reflect discrete combinations of binary/one-hot attributes. The \alg{BIRCH} threshold--$K$ interaction is shown for all datasets in Figure~\ref{fig:birch_params}.}
   \label{fig:cmc_diag}
 \end{figure}
 
@@ -73,8 +68,8 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \paragraph{Key findings on \code{cmc}.}
 \begin{itemize}
-  \item \textbf{Geometric structure vs.\ class labels:} As shown in Table~\ref{tab:best_cmc} and Figure~\ref{fig:cmc_comp}, \alg{DBSCAN} achieves the highest Silhouette ($0.4942$) and lowest DBI ($0.7338$) by isolating 10 dense hypercube modes corresponding to common combinations of the binary/categorical attributes (\code{hoccupation}, \code{wreligion}, \code{wworking}), flagging 27.8\% of rarer demographic combinations as noise. \alg{BIRCH} ($K=4$, Silhouette $0.3929$), \alg{FCM} ($C=3, m=1.5$, Silhouette $0.3826$, zero seed variance), and \alg{K-Means}/\alg{K-Means++} ($K=3$, Silhouette $0.359$/$0.348$) all identify 3--4 clean socio-demographic clusters (Figure~\ref{fig:cmc_ksil}).
-  \item \textbf{Why ARI is low across all methods:} Every algorithm yields ARI $\in [0.018, 0.037]$ and Purity $\approx 0.427$ (the majority-class baseline), except \alg{DBSCAN} at $0.4725$ due to finer splitting into 10 clusters. Figure~\ref{fig:cmc_conf} confirms that all three \alg{FCM} clusters contain comparable proportions of the three contraceptive classes: socio-demographic strata are well-separated in feature space, but contraceptive choice varies substantially within every stratum.
+  \item \textbf{Geometric structure vs.\ class labels:} As shown in Table~\ref{tab:best_cmc} and Figure~\ref{fig:cmc_comp}, \alg{DBSCAN} achieves the highest Silhouette ($0.4942$) and lowest DBI ($0.7338$) by isolating 10 dense hypercube modes corresponding to common combinations of the binary/categorical attributes (\code{hoccupation}, \code{wreligion}, \code{wworking}), with sizes from 22 to 348 points, and flagging 27.8\% of rarer demographic combinations as noise. This score is measured on the remaining 72\% of the data, and the choice sits just under the 30\% noise cap: with a 20\% cap the selection becomes a 15-cluster partition (Silhouette $0.462$, Table~\ref{tab:dbscan_metric}), so \alg{DBSCAN}'s rank on \code{cmc} depends on that constraint. \alg{BIRCH} ($K=4$, Silhouette $0.3929$), \alg{FCM} ($C=3, m=1.5$, Silhouette $0.3826$, zero seed variance), and \alg{K-Means}/\alg{K-Means++} ($K=3$, Silhouette $0.359$/$0.348$) all identify 3--4 clean socio-demographic clusters (Figure~\ref{fig:cmc_ksil}).
+  \item \textbf{Why ARI is low across all methods:} Every algorithm yields ARI $\in [0.018, 0.037]$ and Purity $\approx 0.427$ (the majority-class baseline), except \alg{DBSCAN} at $0.4725$; this Purity gain comes from splitting into 10 clusters plus a noise group, which raises Purity mechanically, and its ARI on non-noise points alone is $0.025$. Figure~\ref{fig:cmc_conf} confirms that all three \alg{FCM} clusters contain comparable proportions of the three contraceptive classes: socio-demographic strata are well-separated in feature space, but contraceptive choice varies substantially within every stratum.
   \item \textbf{Encoding geometry and \alg{K-Prototypes}:} \alg{K-Prototypes} achieves lower Euclidean Silhouette ($0.1523$) because it minimizes mixed Hamming + squared Euclidean cost in $\mathbf{X}_{\text{mixed}}$ rather than Euclidean variance in $\mathbf{X}$, giving high weight to the 7 categorical attributes.
 \end{itemize}
 
@@ -85,7 +80,7 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \begin{table}[htbp]
   \centering
-  \caption{Best clustering configurations on \code{TAO-Grid} ($n=1{,}888$, $d=2$, 2 balanced classes), selected by mean Silhouette. Because there are no categorical attributes, \alg{K-Prototypes} reduces mathematically to online \alg{K-Means}.}
+  \caption{Best clustering configurations on \code{TAO-Grid} ($n=1{,}888$, $d=2$, 2 balanced classes), selected by mean Silhouette. Because there are no categorical attributes, \alg{K-Prototypes} reduces mathematically to online \alg{K-Means}. $^\dagger$\alg{FCM} rerun with $\code{max\_iter}=1000$: with the main sweep's cap of 300, none of the 10 seeds had converged; with 1{,}000, nine do (mean 699 iterations) and Silhouette moves from $0.3721$ to $0.3724$. The \alg{DBSCAN} row uses cosine distance and is an artifact of scaling (see text).}
   \label{tab:best_grid}
   \setlength{\tabcolsep}{3.5pt}
   \resizebox{\linewidth}{!}{%
@@ -96,7 +91,7 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
     \alg{K-Prototypes} & $K{=}3$, $\gamma{=}0.1$ (no cat.) & 3 & 0\% & \textbf{\pmval{0.3723}{0.0000}} & \pmval{0.8681}{0.0002} & \pmval{0.2493}{0.0064} & \pmval{0.7856}{0.0018} & \pmval{0.1962}{0.0734} \\
     \alg{K-Means} & $K{=}3$, \code{sqeuclidean} & 3 & 0\% & \textbf{\pmval{0.3723}{0.0000}} & \textbf{\pmval{0.8680}{0.0001}} & \pmval{0.2559}{0.0089} & \pmval{0.7826}{0.0038} & \pmval{0.0712}{0.0340} \\
     \alg{K-Means++} & $K{=}3$, \code{sqeuclidean} & 3 & 0\% & \textbf{\pmval{0.3723}{0.0000}} & \pmval{0.8682}{0.0003} & \pmval{0.2536}{0.0087} & \pmval{0.7840}{0.0035} & \pmval{0.0669}{0.0272} \\
-    \alg{FCM} & $C{=}3$, $m{=}1.5$, \code{rand\_ctr} & 3 & 0\% & \pmval{0.3721}{0.0003} & \pmval{0.8683}{0.0008} & \pmval{0.2555}{0.0112} & \pmval{0.7838}{0.0067} & \pmval{0.1087}{0.0025} \\
+    \alg{FCM}$^\dagger$ & $C{=}3$, $m{=}1.5$, \code{rand\_ctr} & 3 & 0\% & \textbf{\pmval{0.3724}{0.0000}} & \pmval{0.8682}{0.0001} & \pmval{0.2539}{0.0120} & \pmval{0.7838}{0.0026} & \pmval{0.0894}{0.0255} \\
     \alg{BIRCH} & \code{th}{=}0.3, \code{bf}{=}10, $K{=}3$ & 3 & 0\% & 0.3706 & 0.8704 & \textbf{0.2634} & \textbf{0.7929} & \textbf{0.0305} \\
     \alg{DBSCAN} & \code{cos}, $\varepsilon{=}2.7{\times}10^{-5}$, \code{ms}{=}10 & 11 & 2.5\% & $-0.0067$ & 3.3496 & 0.0326 & 0.6335 & 0.0506 \\
     \bottomrule
@@ -127,8 +122,8 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \paragraph{Key findings on \code{TAO-Grid}.}
 \begin{itemize}
-  \item \textbf{Remarkable convergence of partitional, fuzzy, and hierarchical methods:} Five algorithms---\alg{K-Prototypes}, \alg{K-Means}, \alg{K-Means++}, \alg{FCM}, and \alg{BIRCH}---converge to virtually identical partitions at $K=3$ (Silhouette $0.3706$--$0.3723$, DBI $0.8680$--$0.8704$, CH $\approx 1{,}440$, ARI $0.249$--$0.263$, Purity $78.3\%$--$79.3\%$). Because \code{TAO-Grid} has no categorical attributes, \alg{K-Prototypes}' $\gamma$ has zero effect (identical cost $57.76$ across all $\gamma$). \alg{BIRCH} achieves the fastest runtime ($0.0305\text{ s}$) and highest Purity ($79.3\%$) among Silhouette-selected models.
-  \item \textbf{Why \alg{DBSCAN} fails on \code{TAO-Grid}:} Because \code{TAO-Grid} is a nearly uniform spatial grid without low-density gaps separating clusters, Euclidean and Manhattan \alg{DBSCAN} either merge the entire lattice into 1 cluster or shatter it into $>15$ micro-clusters/noise. Only angular \code{cosine} distance produces an eligible partition (11 radial wedges, Silhouette $-0.0067$, ARI $0.0326$), illustrating a textbook limitation of density-based clustering on uniform-density manifolds.
+  \item \textbf{Remarkable convergence of partitional, fuzzy, and hierarchical methods:} Five algorithms---\alg{K-Prototypes}, \alg{K-Means}, \alg{K-Means++}, \alg{FCM}, and \alg{BIRCH}---converge to virtually identical partitions at $K=3$ (Silhouette $0.3706$--$0.3724$, DBI $0.8680$--$0.8704$, CH $\approx 1{,}440$, ARI $0.249$--$0.263$, Purity $78.3\%$--$79.3\%$). Because \code{TAO-Grid} has no categorical attributes, \alg{K-Prototypes}' $\gamma$ has zero effect (identical cost $57.76$ across all $\gamma$). \alg{BIRCH} achieves the fastest runtime ($0.0305\text{ s}$) and highest Purity ($79.3\%$) among Silhouette-selected models, but two caveats apply. Its $K=3$ is not a free choice: at \code{threshold}$=0.3$ the CF tree has only 3 leaves, so requesting $K=3,\dots,8$ returns the same 3 clusters (Figure~\ref{fig:birch_params}). And the partition depends on row order: over 10 random permutations of the input, Silhouette is $0.346 \pm 0.019$ and the mean pairwise ARI between the resulting partitions is only $0.34$ (Table~\ref{tab:birch_order}).
+  \item \textbf{Why \alg{DBSCAN} fails on \code{TAO-Grid}:} \code{TAO-Grid} is a regular lattice with uniform density, so there are no low-density gaps for \alg{DBSCAN} to cut along. Every Euclidean and Manhattan configuration returns either 0 clusters (all points noise) or a single cluster covering the lattice (Figure~\ref{fig:dbscan_params}): the $k$-distance quantiles fall on multiples of the grid spacing ($\varepsilon \in [0.021, 0.083]$), so $\varepsilon$ is either below one grid step, isolating every point, or above it, chaining the whole lattice. Only \code{cosine} yields an eligible partition (11 clusters, Silhouette $-0.0067$, ARI $0.0326$), and its structure is an artifact of min--max scaling: cosine distance measures the angle seen from the corner $(0,0)$, so the 11 clusters are non-overlapping angular sectors fanning out from that corner, three of them single rays at exactly $26.6^\circ$, $45^\circ$, and $63.4^\circ$ (lattice lines of slope $\tfrac12$, 1, 2). The cosine result therefore says nothing about the class structure and we do not treat it as a usable clustering.
   \item \textbf{Internal $K=3$ vs.\ ground-truth $K=2$:} Although Silhouette peaks at $K=3$, inspecting the full grid shows \alg{BIRCH} at $K=2$ (\code{threshold}=0.05) reaches \textbf{ARI $= 0.4709$} and \textbf{Purity $= 0.8432$} (Silhouette $0.3370$), whereas \alg{FCM} at $C=4, m=2.5$ attains Purity $0.8555$. The uniform spatial support favors 3--4 compact Voronoi cells under Euclidean Silhouette even though the underlying domain boundary is binary.
 \end{itemize}
 
@@ -139,7 +134,7 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \begin{table}[htbp]
   \centering
-  \caption{Best clustering configurations on \code{Heart-Statlog} ($n=270$, $d=22$, 2 classes), selected by mean Silhouette. Every partitional/fuzzy algorithm independently identifies the true $K=2$ cluster count without using class labels.}
+  \caption{Best clustering configurations on \code{Heart-Statlog} ($n=270$, $d=22$, 2 classes), selected by mean Silhouette. The partitional and fuzzy algorithms all select $K=2$, though for \alg{K-Means} the Silhouette margin over other $K$ is within one seed standard deviation (Figure~\ref{fig:kmeans_k}).}
   \label{tab:best_heart}
   \setlength{\tabcolsep}{3.5pt}
   \resizebox{\linewidth}{!}{%
@@ -181,56 +176,71 @@ We conducted a comprehensive experimental sweep comprising 7{,}375 individual cl
 
 \paragraph{Key findings on \code{Heart-Statlog}.}
 \begin{itemize}
-  \item \textbf{Strong recovery of true clinical classes:} Remarkably, \alg{FCM}, \alg{K-Means++}, \alg{K-Means}, \alg{K-Prototypes}, and \alg{DBSCAN} all select $K=2$ purely via Silhouette. Both \alg{FCM} ($C=2, m=1.5$: ARI $0.3849$, Purity $81.1\%$, zero seed variance, fastest at $2.9\text{ ms}$) and \alg{K-Prototypes} ($K=2, \gamma=0.5$: ARI $0.3665$, Purity $80.4\%$, zero seed variance) recover the clinical \code{absent}/\code{present} split cleanly (Figures~\ref{fig:heart_conf_fcm}--\ref{fig:heart_conf_kp}). In fact, across the full grid, \alg{K-Prototypes} at $K=2, \gamma=0.1$ reaches the overall highest external score of the entire study on \code{Heart-Statlog}: \textbf{ARI $= 0.4422$} and \textbf{Purity $= 83.3\%$}.
+  \item \textbf{Recovery of the clinical classes:} \alg{FCM}, \alg{K-Means++}, \alg{K-Means}, and \alg{K-Prototypes} all select $K=2$ via Silhouette. The preference is weak for \alg{K-Means}: its Silhouette ranges only from $0.161$ to $0.182$ over $K=2,\dots,10$ with seed standard deviations of $0.003$--$0.023$, and $K=3$ gives a higher ARI ($0.259$ vs.\ $0.228$). \alg{DBSCAN}'s ``$K=2$'' is one cluster of 249 patients plus one of 4, so it does not recover two classes. Both \alg{FCM} ($C=2, m=1.5$: ARI $0.3849$, Purity $81.1\%$, zero seed variance, fastest at $2.9\text{ ms}$) and \alg{K-Prototypes} ($K=2, \gamma=0.5$: ARI $0.3665$, Purity $80.4\%$, zero seed variance) recover the clinical \code{absent}/\code{present} split cleanly (Figures~\ref{fig:heart_conf_fcm}--\ref{fig:heart_conf_kp}). In fact, across the full grid, \alg{K-Prototypes} at $K=2, \gamma=0.1$ reaches the overall highest external score of the entire study on \code{Heart-Statlog}: \textbf{ARI $= 0.4422$} and \textbf{Purity $= 83.3\%$}.
   \item \textbf{Clear benefit of \alg{K-Means++} over \alg{K-Means}:} On this 22-dimensional mixed space where plain \alg{K-Means} suffers from poor local optima ($\text{ARI} = 0.2282 \pm 0.1627$, $\text{Purity} = 71.7\% \pm 10.3\%$), $D^2$ seeding raises ARI by $+0.0729$ to $0.3011 \pm 0.1366$, raises Purity to $76.2\%$, reduces inertia ($666.2$ vs.\ $671.6$), and shrinks variability across seeds.
-  \item \textbf{High-dimensional struggle of \alg{DBSCAN} and over-splitting of \alg{BIRCH}:} In 22 dimensions with only 270 points, pairwise distances concentrate, causing \alg{DBSCAN} to collapse into one large core plus a tiny secondary cluster (ARI $0.0209$, Purity $58.9\%$). Meanwhile, \alg{BIRCH} edges out Silhouette ($0.1955$) by splitting patients into $K=8$ narrow sub-groups, which drops ARI to $0.1264$.
+  \item \textbf{\alg{DBSCAN}'s failure comes from \code{minPts}, not only from dimensionality:} With the grid's $\text{minPts} \le 20$, the only eligible Euclidean configuration ($\varepsilon=1.496$, $\text{minPts}=3$) is one core of 249 patients plus a 4-patient cluster (ARI $0.0209$). Distances on \code{Heart-Statlog} are less contrasted than on \code{cmc} (median relative contrast $(d_{\max}-d_{\min})/d_{\min}$ of $6.2$ vs.\ $21.9$, Table~\ref{tab:dbscan_metric}), which is consistent with mild distance concentration~\citep{beyer1999nn}, but not with neighborhoods becoming meaningless. The rule of thumb $\text{minPts}=2d=44$ produces two clusters with 12.6\% noise, Silhouette $0.211$, and ARI $0.307$, which is close to \alg{K-Means++} and better than the selected configuration on both Silhouette and ARI. The main sweep simply did not test large enough \code{minPts} for 22 dimensions.
+  \item \textbf{Over-splitting of \alg{BIRCH}:} \alg{BIRCH} edges out the other methods on Silhouette ($0.1955$) by splitting patients into $K=8$ sub-groups, which drops ARI to $0.1264$. $K=8$ is the largest value in its grid and scores highest at four of the five thresholds (Figure~\ref{fig:birch_params}), so the Silhouette maximum may lie beyond the tested range; it is not evidence of eight clinical groups.
 \end{itemize}
 
 \subsection{Targeted Algorithm Studies: \alg{DBSCAN} Search Structures and \alg{FCM} Stopping Rules}
 \label{sec:targeted_studies}
 
-To directly examine the effect of \alg{DBSCAN}'s neighborhood search structure and \alg{FCM}'s stopping criteria, Table~\ref{tab:dbscan_fcm_studies} summarizes both controlled experiments across all three datasets.
+Table~\ref{tab:dbscan_fcm_studies} reports two controlled experiments from the follow-up study, which replace the single-shot measurements of the main sweep. Each \alg{DBSCAN} timing is the median of 7 repetitions per configuration; the main sweep timed every configuration once, and its \code{brute} times on \code{cmc} had a standard deviation four times their mean ($70.9 \pm 279.8$~ms), so one slow run decided the ranking. For \alg{FCM}, each stopping rule is run at the final configuration ($m=1.5$, \code{random\_centers}, $C=2,\dots,10$, 10 seeds) and compared with a reference run of the same seed stopped at a center shift of $10^{-10}$ (up to 5{,}000 iterations, all references converged).
 
 \begin{table}[htbp]
   \centering
-  \caption{Left: \alg{DBSCAN} search-algorithm runtime (ms) under Euclidean metric; identical-partition rate is \textbf{100\%} across all search structures on every dataset and compatible metric. Right: \alg{FCM} stopping-criterion study ($m=2.0$, \code{random\_memberships}, averaged over $C=2\dots10$ and 10 seeds) on \code{cmc} and \code{Heart-Statlog}.}
+  \caption{Left: \alg{DBSCAN} runtime (ms) by neighbor-search structure, median over all $(\varepsilon, \text{minPts})$ configurations of each metric, each timed 7 times. Partitions are identical across structures in 100\% of configurations. Right: \alg{FCM} stopping rules at the final configuration (mean over $C=2,\dots,10$ and 10 seeds): iterations, and ARI between the resulting partition and the reference partition (stopping at $10^{-10}$). Conv.: share of \code{TAO-Grid} runs that met the rule within 1{,}000 iterations (100\% on the other datasets).}
   \label{tab:dbscan_fcm_studies}
   \scriptsize
-  \begin{minipage}[t]{0.44\linewidth}
+  \begin{minipage}[t]{0.42\linewidth}
     \centering
-    \begin{tabular}{@{}l ccc c@{}}
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular}{@{}ll ccc@{}}
       \toprule
-      \textbf{Search Alg.} & \textbf{\code{cmc}} & \textbf{\code{grid}} & \textbf{\code{heart}} & \textbf{Ident.\ Part.} \\
+      \textbf{Metric} & \textbf{Search} & \textbf{\code{cmc}} & \textbf{\code{grid}} & \textbf{\code{heart}} \\
       \midrule
-      \code{auto}       & 39.4 &  9.2 & 7.0 & 100\% \\
-      \code{ball\_tree} & 22.5 &  6.7 & 3.9 & 100\% \\
-      \code{kd\_tree}   & 28.3 &  9.2 & 6.0 & 100\% \\
-      \code{brute}      & 70.9 & 15.5 & 9.2 & 100\% \\
+      Euclidean & \code{auto}       & 8.8 & 2.3 & 0.69 \\
+                & \code{ball\_tree} & 6.8 & \textbf{1.7} & 0.71 \\
+                & \code{kd\_tree}   & 8.8 & 2.3 & 1.18 \\
+                & \code{brute}      & \textbf{2.3} & 2.9 & \textbf{0.66} \\
+      \midrule
+      Manhattan & \code{auto}       & 10.3 & 2.5 & 0.83 \\
+                & \code{ball\_tree} & 7.6 & \textbf{2.0} & \textbf{0.73} \\
+                & \code{kd\_tree}   & 10.3 & 2.5 & 1.21 \\
+                & \code{brute}      & \textbf{3.2} & 3.1 & 0.78 \\
+      \midrule
+      Cosine    & \code{auto}       & 5.6 & 9.7 & 0.73 \\
+                & \code{brute}      & 5.5 & 9.8 & 0.70 \\
       \bottomrule
     \end{tabular}
   \end{minipage}\hfill
-  \begin{minipage}[t]{0.53\linewidth}
+  \begin{minipage}[t]{0.56\linewidth}
     \centering
-    \begin{tabular}{@{}ll ccc cc@{}}
+    \setlength{\tabcolsep}{3pt}
+    \resizebox{\linewidth}{!}{%
+    \begin{tabular}{@{}ll cc ccc cc@{}}
       \toprule
-      \textbf{Stop} & \textbf{Tol} & \multicolumn{2}{c}{\textbf{\code{cmc} ($n{=}1473$)}} & \multicolumn{2}{c}{\textbf{\code{heart} ($n{=}270$)}} \\
-      \cmidrule(lr){3-4}\cmidrule(lr){5-6}
-       &  & Iter & Sil. & Iter & Sil. \\
+      \textbf{Stop} & \textbf{Tol} & \multicolumn{2}{c}{\textbf{\code{cmc}}} & \multicolumn{3}{c}{\textbf{\code{grid}}} & \multicolumn{2}{c}{\textbf{\code{heart}}} \\
+      \cmidrule(lr){3-4}\cmidrule(lr){5-7}\cmidrule(lr){8-9}
+       &  & Iter & ARI$_\text{ref}$ & Iter & Conv. & ARI$_\text{ref}$ & Iter & ARI$_\text{ref}$ \\
       \midrule
-      \code{centers} & $10^{-3}$ &  76.8 & 0.267 &  78.3 & 0.060 \\
-      \code{centers} & $10^{-5}$ & 184.3 & 0.299 & 170.1 & 0.140 \\
-      \code{centers} & $10^{-7}$ & 223.9 & 0.299 & 252.7 & 0.140 \\
-      \code{memberships} & $10^{-5}$ & 195.6 & 0.299 & 160.1 & 0.140 \\
-      \code{objective} & $10^{-3}$ &   2.0 & 0.237 &   2.0 & 0.106 \\
-      \code{objective} & $10^{-5}$ &  52.4 & 0.279 &  50.3 & 0.063 \\
-      \code{objective} & $10^{-7}$ & 101.1 & 0.268 & 104.4 & 0.091 \\
+      \code{centers}     & $10^{-3}$ & 27.4 & 0.991 &  22.8 & 100\% & 0.842 & 52.6 & 0.994 \\
+      \code{centers}     & $10^{-5}$ & 55.9 & 1.000 & 319.9 &  98\% & 0.995 & 88.1 & 0.999 \\
+      \code{centers}     & $10^{-7}$ & 80.3 & 1.000 & 619.2 &  79\% & 0.998 & 126.8 & 1.000 \\
+      \code{memberships} & $10^{-3}$ & 32.4 & 0.993 &  93.0 & 100\% & 0.946 & 55.3 & 0.996 \\
+      \code{memberships} & $10^{-5}$ & 61.9 & 1.000 & 492.6 &  89\% & 0.998 & 91.5 & 0.999 \\
+      \code{memberships} & $10^{-7}$ & 86.2 & 1.000 & 717.6 &  64\% & 0.998 & 130.1 & 1.000 \\
+      \code{objective}   & $10^{-3}$ & 10.6 & 0.892 &  11.2 & 100\% & 0.772 &  9.9 & 0.722 \\
+      \code{objective}   & $10^{-5}$ & 22.3 & 0.982 &  37.4 & 100\% & 0.885 & 33.0 & 0.934 \\
+      \code{objective}   & $10^{-7}$ & 36.0 & 0.999 & 175.0 & 100\% & 0.976 & 58.5 & 0.998 \\
       \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
   \end{minipage}
 \end{table}
 
-Two clear conclusions emerge from Table~\ref{tab:dbscan_fcm_studies}:
+Two conclusions follow from Table~\ref{tab:dbscan_fcm_studies}:
 \begin{enumerate}
-  \item \textbf{\alg{DBSCAN} search algorithm changes only runtime, never clusters:} Across every $(\text{metric}, \varepsilon, \text{min\_samples})$ combination on all three datasets, \code{auto}, \code{ball\_tree}, \code{kd\_tree}, and \code{brute} produce \textbf{100\% identical partitions}. Tree indexing accelerates Euclidean queries substantially across all three datasets: \code{ball\_tree} is $3.15\times$ faster than \code{brute} on \code{cmc}, $2.31\times$ faster on \code{TAO-Grid}, and $2.38\times$ faster on \code{Heart-Statlog}.
-  \item \textbf{\alg{FCM} stopping rule critically governs convergence quality:} Stopping on relative objective change (\code{objective}) at $\text{tol}=10^{-3}$ terminates prematurely after just 2 iterations (yielding high objective and degraded Silhouette/ARI on both \code{cmc} and \code{Heart-Statlog}). Conversely, \code{centers} and \code{memberships} at $\text{tol}=10^{-5}$ converge to the exact same Silhouette ($0.299$ on \code{cmc}, $0.140$ on \code{Heart-Statlog}) as $\text{tol}=10^{-7}$ while requiring $20\%$--$35\%$ fewer iterations, justifying \code{stop\_criterion="centers"} with $\text{tol}=10^{-5}$ as our default configuration.
+  \item \textbf{\alg{DBSCAN}'s \code{algorithm} parameter changes only runtime, and which structure is fastest depends on the data.} All four structures return identical partitions for every (metric, $\varepsilon$, minPts) on all three datasets, as expected, since they are exact neighbor-search methods. On \code{cmc} ($n=1{,}473$, $d=12$, 14\% duplicate rows), \code{brute} is the fastest, $2.9\times$ faster than \code{ball\_tree} under Euclidean distance; at this size a vectorized full distance matrix is cheaper than building and querying a tree. On the 2-dimensional \code{TAO-Grid}, \code{ball\_tree} is $1.7\times$ faster than \code{brute}, the setting where space-partitioning trees work best. On \code{Heart-Statlog} ($n=270$) all structures take under 1.3~ms. \code{auto} matches \code{kd\_tree} on \code{cmc} and \code{brute} on \code{Heart-Statlog} ($d>15$), consistent with scikit-learn's selection rule, so it is not always the fastest choice. The main sweep's opposite conclusion (\code{ball\_tree} $3.15\times$ faster than \code{brute} on \code{cmc}) came from unrepeated timings.
+  \item \textbf{\alg{FCM}: stopping on the objective is unsafe; \code{centers} at $10^{-5}$ is the efficient choice.} The relative-objective rule stops while the partition is still moving, because $J$ changes little on flat stretches: at $10^{-3}$ it ends after about 10 iterations with partitions that agree with the reference only at ARI $0.72$--$0.89$, and even at $10^{-5}$ \code{TAO-Grid} reaches only $0.885$. In the main sweep (at $m=2$ with \code{random\_memberships}) this rule stopped after 2 iterations, because near-uniform initial memberships place all prototypes at the global mean, where $J$ barely changes at first. \code{centers} and \code{memberships} at $10^{-5}$ reproduce the reference partition (ARI $\ge 0.99$, relative objective gap $\le 1.3 \times 10^{-6}$) with 28--48\% fewer iterations than at $10^{-7}$ (\code{centers}: $55.9$ vs.\ $80.3$ on \code{cmc}, $319.9$ vs.\ $619.2$ on \code{TAO-Grid}, $88.1$ vs.\ $126.8$ on \code{Heart-Statlog}), and \code{centers} needs fewer iterations than \code{memberships} at every tolerance. This justifies \code{stop\_criterion="centers"} with $\text{tol}=10^{-5}$. A looser $10^{-3}$ is enough on \code{cmc} and \code{Heart-Statlog} (ARI $\ge 0.99$) but not on \code{TAO-Grid} (ARI $0.84$).
 \end{enumerate}
