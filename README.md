@@ -59,6 +59,7 @@ The submission package follows the required organization:
     │       │   ├── report_plots.py # Figures of a grid run
     │       │   ├── runner.py       # Orchestration of the clustering experiments, result files and single runs
     │       │   ├── dimensionality.py # PCA/Isomap analysis, PCA console report and clustering on the reduced data
+    │       │   ├── diagnostics.py  # Diagnostics study of DBSCAN, BIRCH, K-Means and FCM on a finished sweep
     │       │   └── pca_comparison.py # Standalone comparison: own PCA vs sklearn PCA / IncrementalPCA / KernelPCA
     │       └── utils/              # Shared infrastructure (no algorithm logic)
     │           ├── contracts.py    # ClusterResult, EvaluationResult
@@ -174,7 +175,7 @@ deactivate
 
 ## Execution order
 
-- **Independent Experiments:** `cluster`, `pca`, `pca-compare`, `all` and `single` can be executed in **any order**. Output directories and result files are created automatically. `followup` needs a finished `cluster` run (see Experiment 7).
+- **Independent Experiments:** `cluster`, `pca`, `pca-compare`, `all` and `single` can be executed in **any order**. Output directories and result files are created automatically. `diagnostics` needs a finished `cluster` run (see Experiment 7).
 - **Using the clustering results in the PCA study (`pca`):**
   - Without `--algorithm`, `pca` clusters the reduced data with the best of K-Means, K-Means++ and K-Prototypes found by a previous `cluster` run **in the same output folder** (`<output-dir>/<dataset>/clustering/best_configurations.csv`). If none exists, it runs a small label-free K sweep itself.
   - `all` does both steps in one folder. To run them separately, run `cluster` first and pass its folder to `pca`:
@@ -199,7 +200,7 @@ deactivate
      - `pca-compare`: compares own covariance PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA`;
      - `all`: `cluster`, followed by `pca` and `pca-compare`, in the same output folder;
      - `single`: one algorithm with explicit parameters;
-     - `followup`: follow-up study of DBSCAN, BIRCH, K-Means and FCM on a finished `cluster` run.
+     - `diagnostics`: diagnostics study of DBSCAN, BIRCH, K-Means and FCM on a finished `cluster` run.
 2. **PCA Variant Comparison Entry Point (`pca-compare`, Session 4 Slide 12):**
    - **Command:** `python main_v3.py pca-compare --output-dir results/experiment_results_1`
    - **Purpose:** Compares the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png` (also runs automatically at the end of `main_v3.py all`).
@@ -339,16 +340,16 @@ Every command below can be copied and executed directly from the root `code/` fo
   ```
 - **Output:** Runs reduced grids with 2 seeds on every data set (well under a minute), producing the same file structure as Experiment 1.
 
-### Experiment 7: Follow-up Study of DBSCAN, BIRCH, K-Means and FCM (`followup`)
+### Experiment 7: Diagnostics Study of DBSCAN, BIRCH, K-Means and FCM (`diagnostics`)
 
-- **Entry point:** `main_v3.py` (code in `src/iml_project_v3/experiments/followup.py`)
+- **Entry point:** `main_v3.py` (code in `src/iml_project_v3/experiments/diagnostics.py`)
 - **Commands:**
   ```bash
-  python main_v3.py followup --sweep-dir results/experiment_results_3
-  python main_v3.py followup --sweep-dir results/experiment_results_3 --stages fcm_m fcm_stop
+  python main_v3.py diagnostics --sweep-dir results/experiment_results_4
+  python main_v3.py diagnostics --sweep-dir results/experiment_results_4 --stages fcm_m fcm_stop
   ```
 - **Requires:** a finished `cluster` (or `all`) run in `--sweep-dir`; it reads its `aggregated_results.csv` files.
-- **Output:** Writes CSVs to `<sweep-dir>/followup/` and figures to `<sweep-dir>/followup/plots/` (about 5 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_rerun` (BIRCH at threshold 0.05, K = 2 on TAO-Grid, rerun and compared with the main sweep), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
+- **Output:** Writes CSVs to `<sweep-dir>/diagnostics/` and figures to `<sweep-dir>/diagnostics/plots/` (about 5–15 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_rerun` (BIRCH at threshold 0.05, K = 2 on TAO-Grid, rerun and compared with the main sweep), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
 
 ---
 

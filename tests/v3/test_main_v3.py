@@ -68,16 +68,16 @@ class CliTests(unittest.TestCase):
                          "--param", "n_clusters=3", "--variance", "2", "--isomap-neighbors", "5")
         self.assertIn("Chosen k = 2", text)
 
-    def test_followup_parser(self) -> None:
+    def test_diagnostics_parser(self) -> None:
         args = main_v3.build_parser().parse_args(
-            ["followup", "--sweep-dir", "results/x", "--stages", "fcm_m", "scaling"])
+            ["diagnostics", "--sweep-dir", "results/x", "--stages", "fcm_m", "scaling"])
         self.assertEqual(args.stages, ["fcm_m", "scaling"])
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            main_v3.build_parser().parse_args(["followup", "--sweep-dir", "x", "--stages", "nope"])
+            main_v3.build_parser().parse_args(["diagnostics", "--sweep-dir", "x", "--stages", "nope"])
 
-    def test_followup_requires_finished_sweep(self) -> None:
+    def test_diagnostics_requires_finished_sweep(self) -> None:
         with self.assertRaises(SystemExit):
-            main_v3.main(["followup", "--sweep-dir", str(self.out), "--data-root", str(self.root)])
+            main_v3.main(["diagnostics", "--sweep-dir", str(self.out), "--data-root", str(self.root)])
 
 
 if __name__ == "__main__":

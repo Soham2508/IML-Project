@@ -7,7 +7,7 @@ Commands (run from the project root; all paths are relative to it):
     python main_v3.py pca-compare  # own PCA vs sklearn PCA / IncrementalPCA / KernelPCA
     python main_v3.py all       # cluster, then pca and pca-compare using the best configurations found
     python main_v3.py single --dataset cmc --algorithm kmeans --param n_clusters=3 --param random_state=0
-    python main_v3.py followup --sweep-dir results/experiment_results_3   # follow-up study of a sweep
+    python main_v3.py diagnostics --sweep-dir results/experiment_results_4   # diagnostics study of a sweep
 
 See README.md for every option and where to change the parameter grids.
 """
@@ -25,12 +25,12 @@ if str(ROOT / "src") not in sys.path:
 
 from iml_project_v3.core.clustering.registry import ALGORITHMS
 from iml_project_v3.experiments.aggregation import CRITERIA
+from iml_project_v3.experiments.diagnostics import STAGES as DIAGNOSTICS_STAGES
+from iml_project_v3.experiments.diagnostics import run_diagnostics
 from iml_project_v3.experiments.dimensionality import (
     ELIGIBLE_ALGORITHMS,
     run_dimensionality_analysis,
 )
-from iml_project_v3.experiments.followup import STAGES as FOLLOWUP_STAGES
-from iml_project_v3.experiments.followup import run_followup
 from iml_project_v3.experiments.pca_comparison import (
     DEFAULT_KERNELS,
     run_pca_comparison,
@@ -135,14 +135,14 @@ def build_parser() -> argparse.ArgumentParser:
     single.add_argument("--param", action="append", type=_parse_param, default=[],
                         help="constructor parameter, repeatable, e.g. --param eps=0.3 --param metric=cosine")
 
-    followup = subparsers.add_parser(
-        "followup", help="follow-up study of DBSCAN, BIRCH, K-Means and FCM on a finished sweep")
-    followup.add_argument("--sweep-dir", required=True,
-                          help="folder of a finished 'cluster' run, e.g. results/experiment_results_3; "
-                               "outputs go to <sweep-dir>/followup/")
-    followup.add_argument("--data-root", default="data", help="folder with the data sets (default: data)")
-    followup.add_argument("--stages", nargs="+", choices=list(FOLLOWUP_STAGES), default=None,
-                          help="subset of stages to run (default: all)")
+    diagnostics = subparsers.add_parser(
+        "diagnostics", help="diagnostics study of DBSCAN, BIRCH, K-Means and FCM on a finished sweep")
+    diagnostics.add_argument("--sweep-dir", required=True,
+                             help="folder of a finished 'cluster' run, e.g. results/experiment_results_4; "
+                                  "outputs go to <sweep-dir>/diagnostics/")
+    diagnostics.add_argument("--data-root", default="data", help="folder with the data sets (default: data)")
+    diagnostics.add_argument("--stages", nargs="+", choices=list(DIAGNOSTICS_STAGES), default=None,
+                             help="subset of stages to run (default: all)")
     return parser
 
 
@@ -207,9 +207,9 @@ def run_one(args: argparse.Namespace) -> None:
     )
 
 
-def run_followup_command(args: argparse.Namespace) -> None:
-    out = run_followup(args.sweep_dir, data_root=args.data_root, stages=args.stages)
-    print(f"Follow-up outputs: {out}")
+def run_diagnostics_command(args: argparse.Namespace) -> None:
+    out = run_diagnostics(args.sweep_dir, data_root=args.data_root, stages=args.stages)
+    print(f"Diagnostics outputs: {out}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -223,7 +223,7 @@ def main(argv: list[str] | None = None) -> None:
         "pca-compare": (run_pca_compare,),
         "all": (run_cluster, run_pca, run_pca_compare),
         "single": (run_one,),
-        "followup": (run_followup_command,),
+        "diagnostics": (run_diagnostics_command,),
     }
     for command in commands[args.command]:
         command(args)

@@ -1,4 +1,4 @@
-"""Follow-up study for DBSCAN, BIRCH, K-Means and Fuzzy C-Means on top of a finished sweep.
+"""Diagnostics study for DBSCAN, BIRCH, K-Means and Fuzzy C-Means on top of a finished sweep.
 
 Checks what the main parameter grids cannot settle: DBSCAN eps/minPts/metric effects and
 minPts = 2d, BIRCH threshold x n_clusters and row-order sensitivity, K-Means choice of K
@@ -7,10 +7,10 @@ rules against a tight reference, and repeated timings vs n, d and K.
 
 Run from the project root (``--sweep-dir`` must hold a finished ``cluster`` run):
 
-    python main_v3.py followup --sweep-dir results/experiment_results_3
-    python main_v3.py followup --sweep-dir results/experiment_results_3 --stages fcm_m fcm_stop
+    python main_v3.py diagnostics --sweep-dir results/experiment_results_4
+    python main_v3.py diagnostics --sweep-dir results/experiment_results_4 --stages fcm_m fcm_stop
 
-CSVs go to ``<sweep-dir>/followup/`` and figures to ``<sweep-dir>/followup/plots/``.
+CSVs go to ``<sweep-dir>/diagnostics/`` and figures to ``<sweep-dir>/diagnostics/plots/``.
 """
 
 from __future__ import annotations
@@ -42,8 +42,8 @@ from iml_project_v3.experiments.evaluation import ClusteringEvaluator
 from iml_project_v3.experiments.execution import config_params
 from iml_project_v3.utils.preprocessing import prepare_dataset
 
-SWEEP = Path("results/experiment_results_3")
-OUT = SWEEP / "followup"
+SWEEP = Path("results/experiment_results_4")
+OUT = SWEEP / "diagnostics"
 FIG = OUT / "plots"
 DATA_ROOT = "data"
 DATASETS = ("cmc", "grid", "heart-statlog")
@@ -724,16 +724,16 @@ STAGES = {
 
 
 
-def run_followup(
+def run_diagnostics(
     sweep_dir: str | Path, data_root: str = "data", stages: Sequence[str] | None = None
 ) -> Path:
-    """Run the follow-up ``stages`` (all by default) on the sweep in ``sweep_dir``."""
+    """Run the diagnostics ``stages`` (all by default) on the sweep in ``sweep_dir``."""
     global SWEEP, OUT, FIG, DATA_ROOT
     SWEEP = Path(sweep_dir)
     missing = [ds for ds in DATASETS if not (SWEEP / ds / "clustering" / "aggregated_results.csv").exists()]
     if missing:
         raise SystemExit(f"{SWEEP} does not contain a finished 'cluster' run for {missing}.")
-    OUT, FIG, DATA_ROOT = SWEEP / "followup", SWEEP / "followup" / "plots", data_root
+    OUT, FIG, DATA_ROOT = SWEEP / "diagnostics", SWEEP / "diagnostics" / "plots", data_root
     unknown = set(stages or ()) - set(STAGES)
     stages = stages or [name for name in STAGES if name != "scaling_plot"]
     if unknown:
