@@ -6,7 +6,7 @@ The primary benchmark spans 7{,}375 clustering runs (2{,}505 on \code{cmc}, 2{,}
 \subsection{Contraceptive Method Choice (\code{cmc})}
 \label{sec:res_cmc}
 
-\code{cmc} profiles 1{,}473 married Indonesian women across 2 numeric features (\code{wage}, \code{children}) and 7 categorical predictors encoded into 12 scaled columns, with three contraceptive-use classes (42.7\% no use, 34.7\% short-term, 22.6\% long-term). Table~\ref{tab:best_cmc} summarizes each algorithm's best label-free configuration, and Figure~\ref{fig:cmc_res} illustrates model selection and class overlap.
+\code{cmc} profiles 1{,}473 married Indonesian women across 2 numeric features (\code{wage}, \code{children}) and 7 categorical predictors encoded into 12 scaled columns, with three contraceptive-use classes (42.7\% no use, 34.7\% short-term, 22.6\% long-term). Because resampling or rebalancing classes would use held-out labels and distort natural feature density, the dataset is clustered in its original proportions, and class imbalance is accounted for during post-hoc evaluation via chance-corrected ARI, majority-baseline Purity checks, and confusion matrices. Table~\ref{tab:best_cmc} summarizes each algorithm's best label-free configuration, and Figure~\ref{fig:cmc_res} illustrates model selection and class overlap.
 
 \begin{table}[htbp]
   \centering
