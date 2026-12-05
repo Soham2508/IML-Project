@@ -1,4 +1,4 @@
-\section{Dimensionality Reduction and Visualization (\alg{PCA} and \alg{Isomap})}
+\section[Dimensionality Reduction and Visualization]{Dimensionality Reduction and Visualization (\alg{PCA} and \alg{Isomap})}
 \label{sec:dimred}
 
 Dimensionality reduction addresses two practical questions: whether correlated features can be compressed without degrading downstream clusters, and whether low-dimensional projections uncover geometric structure hidden in pairwise raw attributes. We implement covariance-matrix \alg{PCA}~\citep{pearson1901pca} from scratch, examine its matrix diagnostics, measure clustering impact on the reduced subspaces, compare 2D \alg{PCA} and \alg{Isomap}~\citep{tenenbaum2000isomap} embeddings, and benchmark our implementation against three scikit-learn variants.
@@ -76,7 +76,7 @@ We evaluate linear fidelity through overall mean squared reconstruction error, n
 The matrix diagnostics yield three practical takeaways:
 \begin{itemize}
   \item \textbf{Substantial compression on mixed tables:} \alg{PCA} reduces dimensionality by 41.7\% on \code{cmc} ($12 \to 7$) and 54.5\% on \code{Heart-Statlog} ($22 \to 10$) while preserving over 91.6\% of variance and keeping numeric-only MSE low ($0.0155$ and $0.0206$). Zero eigenvalues ($\lambda_{12}=0$ on \code{cmc}; $\lambda_{19..22}=0$ on \code{Heart-Statlog}) reflect exact one-hot sum constraints that carry zero independent variance.
-  \item \textbf{Projection without compression on \code{TAO-Grid}:} Because $(x,y)$ coordinates form an uncorrelated uniform grid ($\boldsymbol{\Sigma} = \text{diag}(0.0611, 0.0611)$), each component captures exactly 50\% of total variance. Retaining 90\% variance therefore keeps both components ($2 \to 2$), meaning \alg{PCA} acts strictly as a structural diagnostic and orthogonal coordinate basis rather than dimensionality compression.
+  \item \textbf{Projection without compression on \code{TAO-Grid}:} Because $(x,y)$ coordinates form an uncorrelated uniform grid ($\boldsymbol{\Sigma} = \text{diag}(0.0611, 0.0611)$), each component captures exactly 50\% of total variance. Retaining 90\% variance therefore keeps both components ($2 \to 2$), meaning \alg{PCA} acts strictly as a structural diagnostic and orthogonal coordinate basis rather than dimensionality compression; large-sample ($n > 1{,}000$) compression findings therefore rest on \code{cmc} ($n = 1{,}473$).
   \item \textbf{Continuous reconstruction of binary features:} Although rounding reconstructed binary columns recovers $>99.5\%$ of entries, linear projections produce continuous intermediate values rather than exact 0/1 indicators and require post-hoc argmax decoding to recover valid categories.
 \end{itemize}
 
@@ -146,7 +146,7 @@ To test whether linear and geodesic projections reveal patterns invisible in raw
   \centering
   \begin{subfigure}[b]{0.31\linewidth}
     \includegraphics[width=\linewidth]{cmc/step2_original_data.png}
-    \caption{Raw numeric: \code{wage} vs.\ \code{children}}
+    \caption{Raw: wife's age vs.\ \code{children}}
   \end{subfigure}\hfill
   \begin{subfigure}[b]{0.67\linewidth}
     \includegraphics[width=\linewidth]{cmc/pca_vs_isomap_classes.png}
@@ -161,7 +161,7 @@ To test whether linear and geodesic projections reveal patterns invisible in raw
     \includegraphics[width=\linewidth]{cmc/pca_vs_isomap_clusters_pca.png}
     \caption{\alg{K-Means} ($K{=}3$) on PCA 7D data}
   \end{subfigure}
-  \caption{Visualization comparison on \code{cmc}. (a)~Plotting top-variance numeric attributes (\code{wage} vs.\ \code{children}) leaves all three classes heavily mixed. (b)~2D \alg{PCA} (50.3\% variance) reveals three elongated demographic bands driven by encoded categorical predictors, while \alg{Isomap} fragments discrete modes into tighter curved strands; classes still overlap in both. (c)--(d)~Original and PCA-space clusters visually agree across both embeddings (ARI $0.983$).}
+  \caption{Visualization comparison on \code{cmc}. (a)~Plotting top-variance numeric attributes (wife's age \code{wage} vs.\ \code{children}) leaves all three classes heavily mixed. (b)~2D \alg{PCA} (50.3\% variance) reveals three elongated demographic bands driven by encoded categorical predictors, while \alg{Isomap} fragments discrete modes into tighter curved strands; classes still overlap in both. (c)--(d)~Original and PCA-space clusters visually agree across both embeddings (ARI $0.983$).}
   \label{fig:vis_cmc}
 \end{figure}
 
@@ -204,7 +204,7 @@ To test whether linear and geodesic projections reveal patterns invisible in raw
 
 Comparing raw plots, \alg{PCA}, and \alg{Isomap} highlights three distinctions:
 \begin{itemize}
-  \item \textbf{Clearer multivariate insight than two raw features:} Plotting top-variance numeric pairs (\code{wage} vs.\ \code{children} on \code{cmc}; vessel count vs.\ age on \code{Heart-Statlog}) captures only marginal structure. Both \alg{PCA} and \alg{Isomap} synthesize multi-attribute interactions, exposing demographic bands on \code{cmc} and a clear left--right clinical gradient on \code{Heart-Statlog}.
+  \item \textbf{Clearer multivariate insight than two raw features:} Plotting top-variance numeric pairs (wife's age \code{wage} vs.\ \code{children} on \code{cmc}; vessel count vs.\ age on \code{Heart-Statlog}) captures only marginal structure. Both \alg{PCA} and \alg{Isomap} synthesize multi-attribute interactions, exposing demographic bands on \code{cmc} and a clear left--right clinical gradient on \code{Heart-Statlog}.
   \item \textbf{Linear global geometry vs.\ geodesic neighborhood structure:} On inherently flat \code{TAO-Grid}, \alg{PCA} preserves exact Euclidean geometry while \alg{Isomap} introduces mild boundary curvature. On mixed-type data (\code{cmc}, \code{Heart-Statlog}), \alg{PCA} emphasizes global linear axes (revealing clinical separation along PC1 on \code{Heart-Statlog}), whereas \alg{Isomap} exaggerates discrete categorical distances into compact island strands.
   \item \textbf{Speed and parameter sensitivity:} \alg{PCA} fits in $0.21$--$0.38$~ms across all datasets, whereas \alg{Isomap} takes $38$--$1{,}431$~ms ($100\times$--$3{,}800\times$ slower) and requires tuning $n_{\text{neighbors}}$ carefully: too few neighbors ($k=5$ on \code{cmc}) fragments the neighborhood graph into 5 disconnected components, while larger $k$ lowers geodesic stress at rising quadratic cost.
 \end{itemize}

@@ -6,7 +6,7 @@ Synthesizing results across all three benchmarks reveals how attribute types, hy
 \subsection{Algorithm Suitability by Data Type and Practical Trade-Offs}
 
 \begin{itemize}
-  \item \textbf{Purely numerical data (\code{TAO-Grid}):} When features are continuous and comparable in scale, centroid, fuzzy, and hierarchical methods (\alg{FCM}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{BIRCH}) converge to essentially equivalent 3-cluster Voronoi partitions. Here, speed and stability decide the trade-off: \alg{BIRCH} finishes roughly $13\times$ faster than \alg{FCM} ($0.019$ vs.\ $0.248$~s) with slightly higher Purity, whereas \alg{K-Means++} matches \alg{K-Means} quality in 12\% fewer iterations. \alg{DBSCAN} is ill-suited when observations span a uniform lattice with no low-density separating valleys.
+  \item \textbf{Purely numerical data (\code{TAO-Grid}):} When features are continuous and comparable in scale, centroid, fuzzy, and hierarchical methods (\alg{FCM}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{BIRCH}) converge to essentially equivalent 3-cluster Voronoi partitions. Here, speed and stability decide the trade-off: \alg{BIRCH} finishes roughly $13\times$ faster than \alg{FCM} ($0.019$ vs.\ $0.248$~s) with slightly higher Purity, whereas \alg{K-Means++} matches \alg{K-Means} quality in 12\% fewer iterations at $K=3$ ($25.3$ vs.\ $28.8$; $10\%$ averaged across $K=2$--$10$, Table~\ref{tab:km_vs_kmpp}). \alg{DBSCAN} is ill-suited when observations span a uniform lattice with no low-density separating valleys.
   \item \textbf{Mixed numeric and categorical data (\code{cmc}, \code{Heart-Statlog}):} Both \alg{FCM} ($m=1.5$, \code{random\_centers}) and \alg{K-Prototypes} shine on mixed domains. \alg{FCM} delivers fast execution ($2.7$--$5.7$~ms), zero seed variance, and strong class alignment on \code{Heart-Statlog}. \alg{K-Prototypes} avoids sparse binary expansion altogether and, once $\gamma$ is tuned ($\gamma=0.1$), achieves the highest clinical agreement of the entire study ($\text{ARI}=0.4422$, Purity $83.33\%$, F1 $0.7277$), justifying its slightly higher online update runtime ($17.7$~ms) when interpretability in native domain units matters.
   \item \textbf{Purely categorical data (methodological note):} Although all three evaluated datasets contain numeric predictors, purely categorical datasets represent the limiting case where Euclidean variance loses geometric meaning and one-hot encoding induces orthogonal distances between every pair of distinct categories. In that regime, \alg{K-Prototypes} collapses purely to Huang's \alg{K-Modes} algorithm~\citep{huang1998kmodes} (omitting the numeric term and clustering directly via matching dissimilarity and category modes), making it far preferable to standard \alg{K-Means} or \alg{FCM} on discrete nominal tables.
 \end{itemize}
@@ -91,7 +91,7 @@ Table~\ref{tab:dbscan_metric} further highlights how fragile \alg{DBSCAN}'s mode
 
 \begin{figure}[!htb]
   \centering
-  \includegraphics[width=0.92\linewidth]{diagnostics/birch_params.pdf}
+  \includegraphics[width=\linewidth]{diagnostics/birch_params.pdf}
   \caption{\alg{BIRCH} Silhouette across (\code{threshold}, $K$) pairs (averaged over $B \in \{10,25,50\}$; ``(K=$k$)'' denotes leaf-capped outputs) alongside raw CF leaf counts without global merging (right, log scale).}
   \label{fig:birch_params}
 \end{figure}
