@@ -94,17 +94,19 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
-from iml_project_v3.utils.contracts import ClusterResult
-from iml_project_v3.utils.statistics import summarize_per_seed
+from iml_project_v3.core.clustering.base import BaseClusterer
+from iml_project_v3.utils.distances import squared_euclidean_matrix
+from iml_project_v3.utils.labels import summarize_labels
+from iml_project_v3.utils.statistics import run_k_seed_sweep
 from iml_project_v3.utils.validation import (
     as_feature_matrix,
     check_float,
     check_int,
-    check_int_sequence,
     check_random_state,
     resolve_seed,
 )
+
+__all__ = ["ALGORITHM_NAME", "KPrototypesClusterer", "cost_curve", "kprototypes_dissimilarity"]
 
 ALGORITHM_NAME = "KPrototypes"
 
@@ -125,9 +127,15 @@ def kprototypes_dissimilarity(
     proto_cat: npt.NDArray[Any],
     gamma: float,
 ) -> npt.NDArray[np.float64]:
-    """Huang's d(X_i, Q_k) for every object i and prototype k; shape ``(n, K)``."""
-    numeric = ((X_num[:, None, :] - proto_num[None, :, :]) ** 2).sum(axis=2)
-    mismatches = (X_cat[:, None, :] != proto_cat[None, :, :]).sum(axis=2)
+    """Huang's d(X_i, Q_k) for every object i and prototype k; shape ``(n, K)``.
+
+    Computed prototype by prototype, so the temporary memory is O(n * (p + q))
+    instead of an O(n * K * (p + q)) tensor.
+    """
+    numeric = squared_euclidean_matrix(X_num, proto_num)
+    mismatches = np.empty_like(numeric)
+    for k in range(proto_cat.shape[0]):
+        mismatches[:, k] = (X_cat != proto_cat[k]).sum(axis=1)
     return numeric + gamma * mismatches
 
 
@@ -143,6 +151,60 @@ class _Run:
     n_iter: int
     converged: bool
     n_moves: int
+
+
+@dataclass
+class _EncodedData:
+    """``X`` split into numeric columns and categorical level codes, prepared once per data set."""
+
+    X_num: npt.NDArray[np.float64]
+    X_cat: npt.NDArray[np.int64]
+    categories: list[npt.NDArray[np.float64]]
+    n_levels: list[int]
+    distinct_rows: npt.NDArray[np.int64]
+    numeric_features: list[int]
+    categorical_features: list[int]
+
+    @property
+    def n_samples(self) -> int:
+        return int(self.X_num.shape[0])
+
+    @property
+    def n_features(self) -> int:
+        return len(self.numeric_features) + len(self.categorical_features)
+
+
+def _encode(X_valid: npt.NDArray[np.float64], categorical_features: Sequence[int]) -> _EncodedData:
+    n_samples, n_features = X_valid.shape
+    cat_idx = list(categorical_features)
+    if cat_idx and cat_idx[-1] >= n_features:
+        raise ValueError(
+            f"categorical_features index {cat_idx[-1]} is out of range for "
+            f"X with {n_features} features."
+        )
+    cat_set = set(cat_idx)
+    num_idx = [j for j in range(n_features) if j not in cat_set]
+    X_num = np.ascontiguousarray(X_valid[:, num_idx])
+    categories: list[npt.NDArray[np.float64]] = []
+    X_cat = np.empty((n_samples, len(cat_idx)), dtype=np.int64)
+    for cat_pos, col_idx in enumerate(cat_idx):
+        levels, codes = np.unique(X_valid[:, col_idx], return_inverse=True)
+        categories.append(levels)
+        X_cat[:, cat_pos] = codes
+    # First occurrence of each distinct object, in np.unique's (sorted-row) order:
+    # this order decides which rows a seed draws, so it is kept as is.
+    _, distinct_rows = np.unique(
+        np.hstack([X_num, X_cat.astype(np.float64)]), axis=0, return_index=True
+    )
+    return _EncodedData(
+        X_num=X_num,
+        X_cat=X_cat,
+        categories=categories,
+        n_levels=[len(levels) for levels in categories],
+        distinct_rows=distinct_rows,
+        numeric_features=num_idx,
+        categorical_features=cat_idx,
+    )
 
 
 class _HuangState:
@@ -174,21 +236,21 @@ class _HuangState:
         self.counts[k] += 1
         self.sums[k] += self.X_num[i]
         self.proto_num[k] = self.sums[k] / self.counts[k]
-        for j, table in enumerate(self.freq):
-            v = self.X_cat[i, j]
-            table[k, v] += 1
-            if table[k, v] > table[k, self.proto_cat[k, j]]:
-                self.proto_cat[k, j] = v
+        for cat_pos, table in enumerate(self.freq):
+            category_code = self.X_cat[i, cat_pos]
+            table[k, category_code] += 1
+            if table[k, category_code] > table[k, self.proto_cat[k, cat_pos]]:
+                self.proto_cat[k, cat_pos] = category_code
 
     def remove(self, i: int, k: int) -> None:
         self.counts[k] -= 1
         self.sums[k] -= self.X_num[i]
         self.proto_num[k] = self.sums[k] / self.counts[k]
-        for j, table in enumerate(self.freq):
-            v = self.X_cat[i, j]
-            table[k, v] -= 1
-            if v == self.proto_cat[k, j] and table[k, v] < table[k].max():
-                self.proto_cat[k, j] = int(np.argmax(table[k]))
+        for cat_pos, table in enumerate(self.freq):
+            category_code = self.X_cat[i, cat_pos]
+            table[k, category_code] -= 1
+            if category_code == self.proto_cat[k, cat_pos] and table[k, category_code] < table[k].max():
+                self.proto_cat[k, cat_pos] = int(np.argmax(table[k]))
 
     def resync_numeric(self, labels: npt.NDArray[np.int64]) -> None:
         """Recompute the numeric sums exactly, removing float drift from add/remove."""
@@ -229,10 +291,10 @@ def _huang_run(
     for iteration in range(1, max_iter + 1):  # steps 3-4: reallocation passes
         moves = 0
         for i in range(n):
-            d = state.distances(i)
+            distances = state.distances(i)
             current = int(labels[i])
-            best = int(np.argmin(d))
-            if best != current and d[best] < d[current] and state.counts[current] > 1:
+            best = int(np.argmin(distances))
+            if best != current and distances[best] < distances[current] and state.counts[current] > 1:
                 state.remove(i, current)
                 state.add(i, best)
                 labels[i] = best
@@ -308,47 +370,30 @@ class KPrototypesClusterer(BaseClusterer):
         """Cluster ``X``; only the algorithm (encoding, seeding and passes) is timed."""
         self._reset_fit_state()
         X_valid = as_feature_matrix(X)
-        n_samples, n_features = X_valid.shape
-
-        cat_idx = list(self.categorical_features)
-        if cat_idx and cat_idx[-1] >= n_features:
-            raise ValueError(
-                f"categorical_features index {cat_idx[-1]} is out of range for "
-                f"X with {n_features} features."
-            )
-        num_idx = [j for j in range(n_features) if j not in set(cat_idx)]
-        if self.n_clusters > n_samples:
-            raise ValueError(
-                f"n_clusters={self.n_clusters} is larger than n_samples={n_samples}."
-            )
-
-        seed = resolve_seed(self.random_state)
-
         start = time.perf_counter()
-        X_num = np.ascontiguousarray(X_valid[:, num_idx])
-        categories: list[npt.NDArray[np.float64]] = []
-        X_cat = np.empty((n_samples, len(cat_idx)), dtype=np.int64)
-        for col, j in enumerate(cat_idx):
-            levels, codes = np.unique(X_valid[:, j], return_inverse=True)
-            categories.append(levels)
-            X_cat[:, col] = codes
-        n_levels = [len(levels) for levels in categories]
+        encoded = _encode(X_valid, self.categorical_features)
+        return self._fit_encoded(encoded, start)
 
-        _, distinct_rows = np.unique(
-            np.hstack([X_num, X_cat.astype(np.float64)]), axis=0, return_index=True
-        )
-        if len(distinct_rows) < self.n_clusters:
+    def _fit_encoded(self, encoded: _EncodedData, start: float | None = None) -> KPrototypesClusterer:
+        """Fit on already encoded data; ``start`` is when the timed part began (now if ``None``)."""
+        start = time.perf_counter() if start is None else start
+        n_samples, n_features = encoded.n_samples, encoded.n_features
+        self._validate_cluster_count(self.n_clusters, n_samples)
+        if len(encoded.distinct_rows) < self.n_clusters:
             raise ValueError(
-                f"n_clusters={self.n_clusters} but X has only {len(distinct_rows)} "
+                f"n_clusters={self.n_clusters} but X has only {len(encoded.distinct_rows)} "
                 "distinct rows; K initial prototypes must be distinct objects."
             )
-        gamma, gamma_rule, warnings_list = self._resolve_gamma(X_num)
+        seed = resolve_seed(self.random_state)
+        gamma, gamma_rule, warnings_list = self._resolve_gamma(encoded.X_num)
 
         rng = np.random.default_rng(seed)
         runs: list[_Run] = []
         for _ in range(self.n_init):
-            seed_rows = rng.choice(distinct_rows, size=self.n_clusters, replace=False)
-            runs.append(_huang_run(X_num, X_cat, n_levels, seed_rows, gamma, self.max_iter))
+            seed_rows = rng.choice(encoded.distinct_rows, size=self.n_clusters, replace=False)
+            runs.append(_huang_run(
+                encoded.X_num, encoded.X_cat, encoded.n_levels, seed_rows, gamma, self.max_iter
+            ))
         best_index = min(range(len(runs)), key=lambda r: runs[r].cost)
         best = runs[best_index]
         elapsed = time.perf_counter() - start
@@ -364,53 +409,49 @@ class KPrototypesClusterer(BaseClusterer):
                 f"Only {summary.n_clusters} of {self.n_clusters} clusters are non-empty."
             )
 
+        num_idx, cat_idx = encoded.numeric_features, encoded.categorical_features
         prototypes = np.empty((self.n_clusters, n_features), dtype=np.float64)
         prototypes[:, num_idx] = best.proto_num
-        for col, j in enumerate(cat_idx):
-            prototypes[:, j] = categories[col][best.proto_cat[:, col]]
+        for cat_pos, col_idx in enumerate(cat_idx):
+            prototypes[:, col_idx] = encoded.categories[cat_pos][best.proto_cat[:, cat_pos]]
 
-        metadata: dict[str, Any] = {
-            "parameters": self.get_params(),
-            "backend": "own NumPy implementation (no clustering library)",
-            "n_samples": int(n_samples),
-            "n_features": int(n_features),
-            "cluster_sizes": summary.cluster_sizes,
-            "warnings": warnings_list,
-            "random_state_used": int(seed),
-            "init_method": "random (K distinct objects, Huang 1997)",
-            "numeric_features": num_idx,
-            "categorical_features": cat_idx,
-            "gamma_used": gamma,
-            "gamma_rule": gamma_rule,
-            "objective_name": "Huang cost: squared Euclidean (numeric) + gamma * mismatches (categorical)",
-            "cost": best.cost,
-            "cost_numeric": best.cost_numeric,
-            "cost_categorical": best.cost_categorical,
-            "cost_history": list(best.cost_history),
-            "n_iter": best.n_iter,
-            "n_moves": best.n_moves,
-            "converged": best.converged,
-            "n_runs": len(runs),
-            "best_run_index": best_index,
-            "run_costs": [run.cost for run in runs],
-            "cluster_prototypes": prototypes.tolist(),
-        }
-
-        self.labels_ = best.labels.copy()
         self.cluster_prototypes_ = prototypes
         self.cost_ = float(best.cost)
         self.gamma_ = gamma
         self.n_iter_ = best.n_iter
-        self._result = ClusterResult(
-            algorithm=ALGORITHM_NAME,
-            labels=best.labels.copy(),
-            memberships=None,
-            n_clusters=summary.n_clusters,
-            n_noise=0,
-            execution_time=float(elapsed),
-            metadata=metadata,
+        self._build_result(
+            ALGORITHM_NAME,
+            best.labels.copy(),
+            n_features=n_features,
+            backend="own NumPy implementation (no clustering library)",
+            execution_time=elapsed,
+            warnings=warnings_list,
+            summary=summary,
+            metadata={
+                "random_state_used": int(seed),
+                "init_method": "random (K distinct objects, Huang 1997)",
+                "numeric_features": list(num_idx),
+                "categorical_features": list(cat_idx),
+                "gamma_used": gamma,
+                "gamma_rule": gamma_rule,
+                "objective_name": (
+                    "Huang cost: squared Euclidean (numeric) + gamma * mismatches (categorical)"
+                ),
+                "cost": best.cost,
+                "cost_numeric": best.cost_numeric,
+                "cost_categorical": best.cost_categorical,
+                "cost_history": list(best.cost_history),
+                "n_iter": best.n_iter,
+                "n_moves": best.n_moves,
+                "converged": best.converged,
+                "n_runs": len(runs),
+                "best_run_index": best_index,
+                "run_costs": [run.cost for run in runs],
+                "cluster_prototypes": prototypes.tolist(),
+            },
         )
         return self
+
 
 def cost_curve(
     X: npt.NDArray[np.float64],
@@ -425,29 +466,27 @@ def cost_curve(
     Keys, aligned with ``k_values``: ``cost_mean``, ``cost_std`` (ddof=0),
     ``cost_per_seed``; plus ``k_values``, ``seeds`` and ``gamma_used``. The cost
     decreases with K, so look for the elbow and combine it with internal indices.
+    ``X`` is validated and encoded once for the whole sweep.
     """
-    ks = check_int_sequence("k_values", k_values, min_value=1)
-    seed_list = check_int_sequence("seeds", seeds, min_value=0)
+    features = _validate_categorical_features(categorical_features)
+    encoded = _encode(as_feature_matrix(X), features)
+    gamma_used: list[float] = []
 
-    per_k: list[list[float]] = []
-    gamma_used: float | None = None
-    for k in ks:
-        costs = []
-        for seed in seed_list:
-            model = KPrototypesClusterer(
-                n_clusters=k,
-                categorical_features=categorical_features,
-                gamma=gamma,
-                max_iter=max_iter,
-                random_state=seed,
-            ).fit(X)
-            costs.append(float(model.cost_))
-            gamma_used = model.gamma_
-        per_k.append(costs)
+    def run(k: int, seed: int) -> dict[str, float]:
+        model = KPrototypesClusterer(
+            n_clusters=k,
+            categorical_features=features,
+            gamma=gamma,
+            max_iter=max_iter,
+            random_state=seed,
+        )._fit_encoded(encoded)
+        gamma_used.append(model.gamma_)
+        return {"cost": model.cost_}
 
+    sweep = run_k_seed_sweep(k_values, seeds, run, ("cost",))
     return {
-        "k_values": ks,
-        "seeds": seed_list,
-        "gamma_used": gamma_used,
-        **summarize_per_seed("cost", per_k),
+        "k_values": sweep.pop("k_values"),
+        "seeds": sweep.pop("seeds"),
+        "gamma_used": gamma_used[-1],
+        **sweep,
     }

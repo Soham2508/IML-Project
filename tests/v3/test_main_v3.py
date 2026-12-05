@@ -37,6 +37,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(main_v3._parse_param("metric=cosine"), ("metric", "cosine"))
         self.assertEqual(main_v3._parse_param("categorical_features=[2]"), ("categorical_features", [2]))
 
+    def test_all_parser_has_pca_defaults(self) -> None:
+        args = main_v3.build_parser().parse_args(["all"])
+        self.assertIsNone(args.algorithm)
+        self.assertEqual(args.param, [])
+
     def test_single(self) -> None:
         text = self._run("single", "--dataset", "toy", "--algorithm", "kprototypes",
                          "--param", "n_clusters=3", "--param", "random_state=0")

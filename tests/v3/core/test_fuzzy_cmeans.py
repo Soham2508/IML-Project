@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import ast
 import inspect
 import math
 import unittest
 from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 
@@ -19,6 +17,7 @@ from iml_project_v3.core.clustering.fuzzy_cmeans import (
     validity_indices,
 )
 from iml_project_v3.utils.contracts import ClusterResult
+from tests.v3.fixtures import imported_top_level_modules
 
 CENTERS = np.array([[0.0, 0.0], [10.0, 10.0], [-10.0, 10.0]])
 
@@ -395,13 +394,7 @@ class FuzzyCMeansClustererTests(unittest.TestCase):
         self.assertTrue(repr(FuzzyCMeansClusterer()).startswith("FuzzyCMeansClusterer(n_clusters=3"))
 
     def test_module_uses_no_clustering_library(self) -> None:
-        tree = ast.parse(Path(inspect.getfile(fcm_module)).read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
+        imported = imported_top_level_modules(fcm_module)
         allowed = {
             "__future__", "copy", "math", "secrets", "time", "collections",
             "typing", "numpy", "iml_project_v3",

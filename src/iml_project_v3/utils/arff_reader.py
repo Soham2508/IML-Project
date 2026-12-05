@@ -17,13 +17,9 @@ import numpy as np
 import pandas as pd
 from scipy.io import arff
 
-DATASET_ALIASES: dict[str, str] = {
-    "tao-grid": "grid",
-    "grid": "grid",
-    "heart-statlog": "heart-statlog",
-    "heart": "heart-statlog",
-    "cmc": "cmc",
-}
+from iml_project_v3.utils.datasets import DATASET_ALIASES, canonical_dataset_name
+
+__all__ = ["DATASET_ALIASES", "load_arff_table", "load_full_dataset", "resolve_dataset_dir"]
 
 _TEST_FOLD = re.compile(r"^(?P<base>.+)\.fold\.(?P<fold>\d{6})\.test\.arff$")
 
@@ -39,9 +35,10 @@ def load_arff_table(path: str | Path) -> tuple[pd.DataFrame, list[str], list[str
     data, meta = arff.loadarff(path)
     names = list(meta.names())
     types = [str(t).lower() for t in meta.types()]
-    rows = [{k: _decode_arff_value(v) for k, v in zip(names, row)} for row in data]
-    frame = pd.DataFrame(rows, columns=names)
+    frame = pd.DataFrame.from_records(data, columns=names)
     for name, kind in zip(names, types):
+        if frame[name].dtype == object:
+            frame[name] = frame[name].map(_decode_arff_value)
         if kind == "nominal":
             frame[name] = frame[name].replace("?", np.nan)
     return frame, names, types
@@ -52,8 +49,7 @@ def resolve_dataset_dir(dataset_name: str, data_root: str | Path) -> tuple[Path,
     root = Path(data_root)
     if not root.is_dir():
         raise FileNotFoundError(f"Data root does not exist: {root}")
-    normalized = dataset_name.lower().replace("_", "-")
-    for candidate in (dataset_name, DATASET_ALIASES.get(normalized, normalized)):
+    for candidate in (dataset_name, canonical_dataset_name(dataset_name)):
         if (root / candidate).is_dir():
             return root / candidate, candidate
     raise FileNotFoundError(f"Dataset directory not found for {dataset_name!r} in {root}")
@@ -83,15 +79,13 @@ def load_full_dataset(
     if sorted(folds) != list(range(len(folds))):
         raise ValueError(f"Test fold indices of {name!r} are not contiguous: {sorted(folds)}")
 
-    frames, names, types = [], None, None
-    for index in sorted(folds):
+    first, names, types = load_arff_table(folds[0])
+    frames = [first]
+    for index in sorted(folds)[1:]:
         frame, fold_names, fold_types = load_arff_table(folds[index])
-        if names is None:
-            names, types = fold_names, fold_types
-        elif fold_names != names or fold_types != types:
+        if fold_names != names or fold_types != types:
             raise ValueError(f"Fold {index} of {name!r} has different attributes.")
         frames.append(frame)
-    assert names is not None and types is not None
     frame = pd.concat(frames, ignore_index=True)
     info = {
         "name": name,

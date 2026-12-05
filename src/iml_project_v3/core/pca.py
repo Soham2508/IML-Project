@@ -30,92 +30,120 @@ With one-hot encoded categorical attributes, reconstructed values are not 0/1
 indicators any more (e.g. 0.37 for "chest=4"); they can be read as a
 continuous score and rounded or arg-maxed per attribute, but they are not
 observed categories. The reconstruction error is still well defined.
+
+The console report of steps 3-6 is ``experiments.dimensionality.format_pca_report``.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 
-from iml_project_v3.utils.validation import as_feature_matrix, check_int
+from iml_project_v3.core.embedding import BaseEmbedder
+from iml_project_v3.utils.validation import as_feature_matrix, check_float, check_int
+
+__all__ = ["PCA"]
 
 
-class PCA:
+def _check_n_components(n_components: Any) -> int | float | None:
+    if n_components is None:
+        return None
+    if isinstance(n_components, (bool, np.bool_)) or not isinstance(
+        n_components, (int, float, np.integer, np.floating)
+    ):
+        raise TypeError("n_components must be an int, a float in (0, 1] or None.")
+    if isinstance(n_components, (int, np.integer)):
+        return check_int("n_components", n_components, min_value=1)
+    return check_float("A float n_components", n_components, greater_than=0.0, at_most=1.0)
+
+
+class PCA(BaseEmbedder):
     """PCA by eigendecomposition of the covariance matrix."""
 
-    def __init__(self, n_components: float | None = None) -> None:
-        if n_components is not None:
-            if isinstance(n_components, bool) or not isinstance(
-                n_components, (int, float, np.integer, np.floating)
-            ):
-                raise TypeError("n_components must be an int, a float in (0, 1] or None.")
-            if isinstance(n_components, (int, np.integer)):
-                if n_components < 1:
-                    raise ValueError(f"n_components must be >= 1, got {n_components}.")
-                n_components = int(n_components)
-            elif not 0.0 < float(n_components) <= 1.0:
-                raise ValueError(f"A float n_components must be in (0, 1], got {n_components}.")
-            else:
-                n_components = float(n_components)
-        self.n_components = n_components
-        self.mean_: npt.NDArray[np.float64] | None = None
+    _fitted_attributes = (
+        "mean_",
+        "covariance_",
+        "eigenvalues_unsorted_",
+        "eigenvectors_unsorted_",
+        "eigenvalues_",
+        "eigenvectors_",
+        "explained_variance_ratio_",
+        "cumulative_variance_ratio_",
+        "n_components_",
+        "projection_matrix_",
+        "n_features_",
+        "execution_time_",
+    )
+
+    def __init__(self, n_components: int | float | None = None) -> None:
+        self.n_components = _check_n_components(n_components)
+        self._reset_fit_state()
+
+    def get_params(self) -> dict[str, Any]:
+        return {"n_components": self.n_components}
 
     def _check_fitted(self) -> None:
         if self.mean_ is None:
             raise RuntimeError("PCA is not fitted; call fit() first.")
 
-    def fit(self, X: npt.ArrayLike) -> PCA:
-        X_arr = as_feature_matrix(X)
-        n, d = X_arr.shape
+    def _fit(
+        self, X: npt.NDArray[np.float64], *, return_embedding: bool
+    ) -> npt.NDArray[np.float64] | None:
+        n, d = X.shape
         if n < 2:
             raise ValueError("PCA needs at least 2 samples to estimate a covariance matrix.")
         if isinstance(self.n_components, int) and self.n_components > d:
             raise ValueError(f"n_components={self.n_components} exceeds n_features={d}.")
 
         start = time.perf_counter()
-        self.mean_ = X_arr.mean(axis=0)
-        centered = X_arr - self.mean_
-        self.covariance_ = centered.T @ centered / (n - 1)
+        mean = X.mean(axis=0)
+        centered = X - mean
+        covariance = centered.T @ centered / (n - 1)
 
-        values, vectors = np.linalg.eigh(self.covariance_)
+        values, vectors = np.linalg.eigh(covariance)
         values = np.clip(values, 0.0, None)  # round-off can give tiny negatives
         signs = np.sign(vectors[np.abs(vectors).argmax(axis=0), np.arange(d)])
         vectors = vectors * np.where(signs == 0, 1.0, signs)
-        self.eigenvalues_unsorted_ = values.copy()
-        self.eigenvectors_unsorted_ = vectors.copy()
 
         order = np.argsort(values)[::-1]
-        self.eigenvalues_ = values[order]
-        self.eigenvectors_ = vectors[:, order]
-        total = self.eigenvalues_.sum()
-        self.explained_variance_ratio_ = (
-            self.eigenvalues_ / total if total > 0 else np.zeros(d)
-        )
-        self.cumulative_variance_ratio_ = np.cumsum(self.explained_variance_ratio_)
+        eigenvalues = values[order]
+        total = eigenvalues.sum()
+        explained = eigenvalues / total if total > 0 else np.zeros(d)
+        cumulative = np.cumsum(explained)
 
         if self.n_components is None:
             k = d
         elif isinstance(self.n_components, int):
             k = self.n_components
         else:
-            reached = self.cumulative_variance_ratio_ >= self.n_components - 1e-12
+            reached = cumulative >= self.n_components - 1e-12
             k = int(np.argmax(reached)) + 1 if reached.any() else d
+
+        self.mean_ = mean
+        self.covariance_ = covariance
+        self.eigenvalues_unsorted_ = values.copy()
+        self.eigenvectors_unsorted_ = vectors.copy()
+        self.eigenvalues_ = eigenvalues
+        self.eigenvectors_ = vectors[:, order]
+        self.explained_variance_ratio_ = explained
+        self.cumulative_variance_ratio_ = cumulative
         self.n_components_ = k
         self.projection_matrix_ = self.eigenvectors_[:, :k].copy()
         self.n_features_ = d
         self.execution_time_ = time.perf_counter() - start
+        return centered @ self.projection_matrix_ if return_embedding else None
+
+    def fit(self, X: npt.ArrayLike) -> PCA:
+        super().fit(X)
         return self
 
     def transform(self, X: npt.ArrayLike) -> npt.NDArray[np.float64]:
         self._check_fitted()
         X_arr = as_feature_matrix(X, exact_cols=self.n_features_)
         return (X_arr - self.mean_) @ self.projection_matrix_
-
-    def fit_transform(self, X: npt.ArrayLike) -> npt.NDArray[np.float64]:
-        return self.fit(X).transform(X)
 
     def inverse_transform(self, Z: npt.ArrayLike) -> npt.NDArray[np.float64]:
         self._check_fitted()
@@ -135,59 +163,18 @@ class PCA:
         return (X_arr - self.mean_) @ self.eigenvectors_[:, :k]
 
     def reconstruction_error_curve(self, X: npt.ArrayLike) -> list[float]:
-        """Reconstruction MSE of ``X`` with k = 1, ..., n_features components."""
+        """Reconstruction MSE of ``X`` with k = 1, ..., n_features components.
+
+        The eigenvectors form an orthonormal basis, so the squared residual with
+        k components is the sum of the squared scores on components k+1..d: one
+        projection and a reverse cumulative sum give every k at once.
+        """
         self._check_fitted()
         centered = as_feature_matrix(X, exact_cols=self.n_features_) - self.mean_
-        errors = []
-        for k in range(1, self.n_features_ + 1):
-            W = self.eigenvectors_[:, :k]
-            errors.append(float(np.mean((centered - centered @ W @ W.T) ** 2)))
-        return errors
-
-    def report(
-        self,
-        feature_names: Sequence[str] | None = None,
-        precision: int = 4,
-        max_features: int = 30,
-    ) -> str:
-        """Text for the console: mean, covariance, eigenpairs (unsorted and sorted), chosen k."""
-        self._check_fitted()
-        d = self.n_features_
-        names = list(feature_names) if feature_names is not None else [f"x{j}" for j in range(d)]
-        if len(names) != d:
-            raise ValueError(f"feature_names has {len(names)} names for {d} features.")
-
-        def fmt(a: npt.NDArray[np.float64]) -> str:
-            with np.printoptions(precision=precision, suppress=True, linewidth=160, threshold=max_features**2):
-                return np.array2string(a)
-
-        lines = [
-            f"PCA on {d} features",
-            "",
-            "Step 3 - mean vector:",
-            *(f"  {name:>28s}: {value:.{precision}f}" for name, value in zip(names, self.mean_)),
-            "",
-            f"Step 4 - covariance matrix ({d} x {d}):",
-            fmt(self.covariance_),
-            "",
-            "Step 5 - eigenvalues (numpy.linalg.eigh order):",
-            fmt(self.eigenvalues_unsorted_),
-            "Step 5 - eigenvectors (columns, same order):",
-            fmt(self.eigenvectors_unsorted_),
-            "",
-            "Step 6 - eigenvalues sorted by decreasing value:",
-            fmt(self.eigenvalues_),
-            "Step 6 - explained variance ratio / cumulative:",
-            fmt(self.explained_variance_ratio_),
-            fmt(self.cumulative_variance_ratio_),
-            "Step 6 - sorted eigenvectors (columns):",
-            fmt(self.eigenvectors_),
-            "",
-            (
-                f"Chosen k = {self.n_components_} (n_components={self.n_components!r}); "
-                f"retained variance = {self.cumulative_variance_ratio_[self.n_components_ - 1]:.{precision}f}"
-            ),
-            f"Projection matrix W ({d} x {self.n_components_}):",
-            fmt(self.projection_matrix_),
+        scores = centered @ self.eigenvectors_
+        per_component = np.einsum("ij,ij->j", scores, scores)
+        discarded = np.cumsum(per_component[::-1])[::-1]  # discarded[k] = sum_{j >= k}
+        return [
+            float(discarded[k]) / centered.size if k < self.n_features_ else 0.0
+            for k in range(1, self.n_features_ + 1)
         ]
-        return "\n".join(lines)

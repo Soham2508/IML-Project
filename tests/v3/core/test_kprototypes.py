@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import ast
-import inspect
 import unittest
 from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 
@@ -16,6 +13,7 @@ from iml_project_v3.core.clustering.kprototypes import (
     kprototypes_dissimilarity,
 )
 from iml_project_v3.utils.contracts import ClusterResult
+from tests.v3.fixtures import imported_top_level_modules
 
 
 def _mixed_groups(n_per_group: int = 60, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
@@ -215,13 +213,7 @@ class KPrototypesClustererTests(unittest.TestCase):
         self.assertTrue(repr(model).startswith("KPrototypesClusterer(n_clusters=4"))
 
     def test_module_imports_only_numpy_and_stdlib(self) -> None:
-        tree = ast.parse(Path(inspect.getfile(kproto_module)).read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
+        imported = imported_top_level_modules(kproto_module)
         allowed = {
             "__future__", "copy", "math", "secrets", "time", "collections", "dataclasses",
             "typing", "numpy", "iml_project_v3",

@@ -28,10 +28,11 @@ import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from scipy.spatial.distance import pdist
-from sklearn.decomposition import IncrementalPCA, KernelPCA
 from sklearn.decomposition import PCA as SklearnPCA
+from sklearn.decomposition import IncrementalPCA, KernelPCA
 
 from iml_project_v3.core.pca import PCA
+from iml_project_v3.utils.labels import unique_labels_ordered
 from iml_project_v3.utils.paths import get_next_experiment_dir
 from iml_project_v3.utils.preprocessing import (
     DATASET_SPECS,
@@ -39,11 +40,9 @@ from iml_project_v3.utils.preprocessing import (
     PreparedDataset,
     prepare_dataset,
 )
-from iml_project_v3.utils.visualization import (
-    _cluster_color_map,
-    _scatter_labeled,
-    _unique_labels_ordered,
-)
+from iml_project_v3.utils.visualization import cluster_color_map, scatter_labeled
+
+__all__ = ["DEFAULT_KERNELS", "compare_pca_variants", "main", "run_pca_comparison"]
 
 DEFAULT_KERNELS: tuple[str, ...] = ("linear", "rbf", "poly")
 
@@ -86,11 +85,11 @@ def _plot_variants_2d(
     FigureCanvasAgg(fig)
     axes = np.atleast_1d(fig.subplots(nrows, ncols)).ravel()
 
-    unique_labels = _unique_labels_ordered(labels)
-    color_map = _cluster_color_map(unique_labels)
+    unique_labels = unique_labels_ordered(labels)
+    color_map = cluster_color_map(unique_labels)
     for ax, name in zip(axes, names):
         emb = embeddings[name]
-        _scatter_labeled(ax, emb[:, :2], labels, unique_labels, color_map)
+        scatter_labeled(ax, emb[:, :2], labels, unique_labels, color_map)
         ax.set_title(name, fontsize=10)
         ax.set_xlabel("Comp 1")
         ax.set_ylabel("Comp 2")

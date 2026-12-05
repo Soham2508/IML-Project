@@ -39,38 +39,43 @@ The submission package follows the required organization:
     │   └── iml_project_v3/         # Main project package (layers depend only downwards: experiments → core → utils)
     │       ├── core/               # Algorithms
     │       │   ├── clustering/
-    │       │   │   ├── base.py         # BaseClusterer: shared fit_predict / get_result / repr
-    │       │   │   ├── registry.py     # Algorithm catalogue: names, classes, seeding, data view
+    │       │   │   ├── base.py         # BaseClusterer: shared fit_predict / get_result / repr / result assembly
+    │       │   │   ├── registry.py     # Algorithm catalogue: names, classes, seeding, data view, file names
     │       │   │   ├── dbscan.py       # DBSCANClusterer (scikit-learn wrapper, task 2)
     │       │   │   ├── birch.py        # BIRCHClusterer (scikit-learn wrapper, task 3)
     │       │   │   ├── kmeans.py       # KMeansClusterer (own code, pure Python, task 4)
     │       │   │   ├── kmeans_plus_plus.py # KMeansPlusPlusClusterer (own code, task 5)
     │       │   │   ├── kprototypes.py  # KPrototypesClusterer (own code, NumPy, task 6)
     │       │   │   └── fuzzy_cmeans.py # FuzzyCMeansClusterer (own code, NumPy, task 7)
+    │       │   ├── embedding.py    # BaseEmbedder: shared fit / fit_transform / repr of PCA and Isomap
     │       │   ├── pca.py          # PCA (own code, section 1.2 task 1)
     │       │   └── isomap.py       # IsomapEmbedder (scikit-learn wrapper)
     │       ├── experiments/        # Running the algorithms on the data sets
     │       │   ├── grids.py        # Parameter grids of every algorithm
     │       │   ├── evaluation.py   # ClusteringEvaluator: ARI, purity, F-measure, DBI, silhouette, CH, confusion matrix
-    │       │   ├── execution.py    # Fit and evaluate one configuration; run a grid
+    │       │   ├── execution.py    # Fit and evaluate one configuration; run a grid; shared run/param helpers
     │       │   ├── aggregation.py  # Mean/std over seeds; label-free best-configuration selection
-    │       │   ├── analysis.py     # Parameter influence, DBSCAN search algorithms, FCM stopping rules, scalability
+    │       │   ├── analysis.py     # Parameter influence, DBSCAN search algorithms, FCM stopping rules, criteria agreement, scalability
     │       │   ├── report_plots.py # Figures of a grid run
-    │       │   ├── runner.py       # Orchestration of the clustering experiments and result files
-    │       │   ├── dimensionality.py # PCA/Isomap analysis and clustering on the reduced data
+    │       │   ├── runner.py       # Orchestration of the clustering experiments, result files and single runs
+    │       │   ├── dimensionality.py # PCA/Isomap analysis, PCA console report and clustering on the reduced data
     │       │   └── pca_comparison.py # Standalone comparison: own PCA vs sklearn PCA / IncrementalPCA / KernelPCA
     │       └── utils/              # Shared infrastructure (no algorithm logic)
-    │           ├── contracts.py    # ClusterResult, EvaluationResult, noise label (-1)
+    │           ├── contracts.py    # ClusterResult, EvaluationResult
+    │           ├── labels.py       # Label vectors: noise label (-1), validation, cluster counts
     │           ├── validation.py   # Argument and feature-matrix checks used by every module
-    │           ├── statistics.py   # NaN-aware mean/std and per-seed summaries
+    │           ├── statistics.py   # NaN-aware mean/std, per-seed summaries, K x seed sweeps
+    │           ├── distances.py    # NumPy squared-distance matrix (K-Prototypes, FCM)
+    │           ├── timing.py       # Timing a block while recording its warnings
+    │           ├── datasets.py     # Data set specs and name aliases
     │           ├── arff_reader.py  # Full data set loading
-    │           ├── preprocessing.py# Type inference, encoding, scaling, imputation, data set specs
+    │           ├── preprocessing.py# Type inference, encoding, scaling, imputation
     │           ├── visualization.py# ClusteringVisualizer (Matplotlib, headless)
     │           └── paths.py        # results/experiment_results_{N}
-    └── tests/v3/                   # Automated unit test suite (291 tests across 25 modules)
+    └── tests/v3/                   # Automated unit test suite (332 tests across 27 modules)
         ├── core/                   # Every clusterer, PCA, Isomap, base class and registry
         ├── experiments/            # Grids, execution, aggregation, analysis, evaluation, PCA/Isomap pipeline, runner
-        ├── utils/                  # Reader, preprocessing, validation, statistics, contracts, paths, plots
+        ├── utils/                  # Reader, preprocessing, validation, statistics, labels, distances, timing, paths, plots
         └── test_main_v3.py         # Command-line interface
 ```
 
@@ -94,11 +99,12 @@ The codebase follows modular, object-oriented design with single-responsibility 
    - *Catalogue:* `registry.py` records each algorithm's display name, class, whether it uses random seeds, which data view it clusters, and which metadata the result tables report; `build_clusterer(name, params)` instantiates any of them.
 2. **`PCA` & `IsomapEmbedder` (`src/iml_project_v3/core/pca.py`, `isomap.py`)**:
 
-   - `PCA`: own implementation (steps 1–9 of the assignment): mean vector, covariance matrix, `numpy.linalg.eigh`, sorted eigenpairs, k chosen as an int or as the explained-variance fraction, `transform`, `inverse_transform`, reconstruction error and a console `report()`.
+   - Both inherit from `BaseEmbedder` (`core/embedding.py`): `fit`, `fit_transform`, `get_params`, `repr`, and fitted attributes that are `None` before (and after a failed) fit.
+   - `PCA`: own implementation (steps 1–9 of the assignment): mean vector, covariance matrix, `numpy.linalg.eigh`, sorted eigenpairs, k chosen as an int or as the explained-variance fraction, `transform`, `inverse_transform` and reconstruction error. The console report of steps 3–6 is `format_pca_report` in `experiments/dimensionality.py`.
    - `IsomapEmbedder`: wrapper of `sklearn.manifold.Isomap` that records run time, reconstruction error and disconnected-graph warnings.
 3. **`ClusteringEvaluator` (`src/iml_project_v3/experiments/evaluation.py`)**:
 
-   - External metrics (ARI, purity, pairwise F-measure, confusion matrix) and internal metrics (Davies–Bouldin, silhouette, Calinski–Harabasz), with explicit noise conventions and `*_no_noise` variants.
+   - External metrics (ARI, purity, pairwise F-measure, confusion matrix) and internal metrics (Davies–Bouldin, silhouette, Calinski–Harabasz, each also available on its own: `davies_bouldin_index`, `silhouette_index`, `calinski_harabasz_index`), with explicit noise conventions and `*_no_noise` variants.
    - `aggregate_results` returns mean and population std (`ddof=0`) over runs; `mean_pairwise_ari` measures stability across seeds.
 4. **`PreparedDataset` & `prepare_dataset` (`src/iml_project_v3/utils/preprocessing.py`)**:
 
@@ -110,6 +116,7 @@ The codebase follows modular, object-oriented design with single-responsibility 
 6. **`ClusteringVisualizer` (`src/iml_project_v3/utils/visualization.py`)**:
 
    - Headless Matplotlib figures (no global `pyplot` state): data and cluster scatter plots, algorithm comparisons, parameter curves with ±std bands, PCA vs Isomap panels and confusion-matrix heatmaps. Noise (`-1`) is always drawn as grey "x".
+   - Every figure is saved at the same resolution, `ClusteringVisualizer(dpi=300)` by default; `plot_curves` accepts `ylim` to give figures of different data sets the same y-axis.
 
 ---
 
@@ -197,7 +204,7 @@ deactivate
    - **Purpose:** Standalone module comparing the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png`.
 3. **Automated Test Suite Entry Point:**
    - **Command:** `python -m unittest discover -s tests/v3 -t .`
-   - **Purpose:** Executes 293 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
+   - **Purpose:** Executes 335 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
 
 ---
 
@@ -359,11 +366,12 @@ Each execution automatically writes versioned CSV and PNG artifacts into `result
 | `analysis/parameter_influence.csv` | `<dataset>/clustering/` | Spread of silhouette, ARI and time over each parameter's values. |
 | `analysis/dbscan_search_algorithm_effect.csv` | `<dataset>/clustering/` | Time per DBSCAN metric and search algorithm, and whether the partitions are identical. |
 | `analysis/fcm_stopping_study.csv` | `<dataset>/clustering/` | Iterations, time, objective and quality per FCM stopping criterion and tolerance. |
+| `analysis/criterion_comparison.csv` | `<dataset>/clustering/` | Best configuration chosen by silhouette, Davies–Bouldin and Calinski–Harabasz, per algorithm and overall, and whether the criteria agree. |
 | `plots/*.png` | `<dataset>/clustering/` | K/C selection curves (silhouette, DBI, ARI, time), elbow/cost curves, FCM validity indices, DBSCAN k-distance and eps sweeps, BIRCH threshold sweeps, algorithm comparisons, confusion matrices of the best configurations, run time vs number of observations. |
 | `pca_report.txt` | `<dataset>/dimensionality/` | PCA steps 3–7: mean vector, covariance matrix, eigenvalues and eigenvectors (unsorted and sorted), chosen k, projection matrix, first transformed rows. |
 | `clustering_original_vs_pca.csv` | `<dataset>/dimensionality/` | Clustering quality, execution time, stability across seeds and agreement, original vs PCA-reduced data. |
 | `isomap_neighbors_sweep.csv` | `<dataset>/dimensionality/` | Isomap reconstruction error, time and warnings for 5/10/20/40 neighbours. |
-| `*.png`, `summary.json` | `<dataset>/dimensionality/` | Original data (step 2), PCA subspace (step 8), scree and reconstruction-error plots, PCA vs Isomap panels (classes, clusters on original data, clusters on reduced data), and a JSON summary of the study. |
+| `*.png`, `summary.json` | `<dataset>/dimensionality/` | Original data (step 2), PCA subspace (step 8), scree and reconstruction-error plots, PCA vs Isomap panels (classes, clusters on original data, clusters on reduced data), and a JSON summary of the study (including the reconstruction MSE overall and on the numeric attributes only, `reconstruction_mse_numeric`). |
 | `single/*.png` | `<dataset>/single/` | Figures of `single` runs. |
 
 ### Console Output

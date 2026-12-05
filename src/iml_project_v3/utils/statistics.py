@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any
+
+from iml_project_v3.utils.validation import check_int_sequence
+
+__all__ = ["nan_mean_std", "run_k_seed_sweep", "summarize_per_seed"]
 
 
 def nan_mean_std(values: Iterable[float]) -> tuple[float, float, int]:
@@ -29,3 +34,34 @@ def summarize_per_seed(
         f"{name}_std": [s[1] for s in stats],
         f"{name}_per_seed": [list(row) for row in per_seed],
     }
+
+
+def run_k_seed_sweep(
+    k_values: Sequence[int],
+    seeds: Sequence[int],
+    run: Callable[[int, int], Mapping[str, float]],
+    metric_names: Sequence[str],
+    *,
+    k_name: str = "k_values",
+) -> dict[str, Any]:
+    """Call ``run(k, seed)`` for every K and seed and summarise each metric per K.
+
+    Returns ``{k_name: [...], "seeds": [...]}`` plus, for every name in
+    ``metric_names``, the ``_mean`` / ``_std`` / ``_per_seed`` lists of
+    ``summarize_per_seed`` aligned with the K values.
+    """
+    k_list = check_int_sequence(k_name, k_values, min_value=1)
+    seed_list = check_int_sequence("seeds", seeds, min_value=0)
+    per_seed: dict[str, list[list[float]]] = {name: [] for name in metric_names}
+    for k in k_list:
+        rows: dict[str, list[float]] = {name: [] for name in metric_names}
+        for seed in seed_list:
+            values = run(k, seed)
+            for name in metric_names:
+                rows[name].append(float(values[name]))
+        for name in metric_names:
+            per_seed[name].append(rows[name])
+    sweep: dict[str, Any] = {k_name: k_list, "seeds": seed_list}
+    for name in metric_names:
+        sweep.update(summarize_per_seed(name, per_seed[name]))
+    return sweep

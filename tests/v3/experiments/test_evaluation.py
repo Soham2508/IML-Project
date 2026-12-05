@@ -290,6 +290,21 @@ class ClusteringEvaluatorTests(unittest.TestCase):
             self.ev.davies_bouldin_index(self.X, pred_int),
         )
 
+    def test_standalone_internal_metrics_match_evaluate(self) -> None:
+        pred = self.y.copy()
+        pred[:10] = -1
+        metrics = self.ev.evaluate(self.X, pred).metrics
+        self.assertAlmostEqual(self.ev.silhouette_index(self.X, pred), metrics["silhouette"])
+        self.assertAlmostEqual(
+            self.ev.calinski_harabasz_index(self.X, pred), metrics["calinski_harabasz"]
+        )
+        self.assertAlmostEqual(self.ev.davies_bouldin_index(self.X, pred), metrics["davies_bouldin"])
+        one_cluster = np.zeros(len(self.y), dtype=int)
+        self.assertTrue(math.isnan(self.ev.silhouette_index(self.X, one_cluster)))
+        self.assertTrue(math.isnan(self.ev.calinski_harabasz_index(self.X, one_cluster)))
+        with self.assertRaises(ValueError):
+            self.ev.silhouette_index(self.X, pred[:-1])
+
     def test_dbi_excludes_noise(self) -> None:
         pred = self.y.copy()
         pred[:10] = -1

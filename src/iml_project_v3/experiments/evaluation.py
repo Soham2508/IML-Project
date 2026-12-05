@@ -31,6 +31,7 @@ Conventions (also stored in ``EvaluationResult.metadata["conventions"]``)
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -42,9 +43,21 @@ from sklearn.metrics import (
     silhouette_score,
 )
 
-from iml_project_v3.utils.contracts import NOISE_LABEL, EvaluationResult
+from iml_project_v3.utils.contracts import EvaluationResult
+from iml_project_v3.utils.labels import as_label_vector, check_same_length, noise_mask
 from iml_project_v3.utils.statistics import nan_mean_std
-from iml_project_v3.utils.validation import as_feature_matrix
+from iml_project_v3.utils.validation import as_feature_matrix, check_float
+
+__all__ = [
+    "CONVENTIONS",
+    "COUNT_KEYS",
+    "EXTERNAL_KEYS",
+    "INTERNAL_KEYS",
+    "ClusteringEvaluator",
+    "mean_pairwise_ari",
+]
+
+_InternalScorer = Callable[[npt.NDArray[np.float64], npt.NDArray[Any]], float]
 
 # Metric keys returned by ``evaluate`` (fixed order, always present).
 EXTERNAL_KEYS = (
@@ -110,15 +123,15 @@ class ClusteringEvaluator:
             the confusion matrix as JSON-friendly lists.
         """
         X_arr = as_feature_matrix(X, copy=False)
-        pred = _as_label_vector(labels_pred, "labels_pred")
+        pred = as_label_vector(labels_pred, "labels_pred")
         n_samples = X_arr.shape[0]
-        _check_same_length(n_samples, pred, "labels_pred", "X rows")
+        check_same_length(n_samples, pred, "labels_pred", "X rows")
         true = None
         if labels_true is not None:
-            true = _as_label_vector(labels_true, "labels_true")
-            _check_same_length(n_samples, true, "labels_true", "X rows")
+            true = as_label_vector(labels_true, "labels_true")
+            check_same_length(n_samples, true, "labels_true", "X rows")
 
-        noise = _noise_mask(pred)
+        noise = noise_mask(pred)
         n_noise = int(noise.sum())
         pred_in = pred if n_noise == 0 else pred[~noise]
         cluster_ids = np.unique(pred_in)
@@ -152,11 +165,7 @@ class ClusteringEvaluator:
                 metrics["purity_no_noise"] = float("nan")
                 metrics["f_measure_no_noise"] = float("nan")
             else:
-                noise_cols = [
-                    j
-                    for j, val in enumerate(pred_order)
-                    if _is_noise_value(val, pred.dtype)
-                ]
+                noise_cols = np.flatnonzero(noise_mask(np.asarray(pred_order, dtype=pred.dtype)))
                 m_kept = np.delete(matrix, noise_cols, axis=1)
                 p_kept, r_kept = _pairwise_precision_recall(m_kept)
                 keep = ~noise
@@ -232,14 +241,35 @@ class ClusteringEvaluator:
         Noise points (``-1``) are removed first. Returns NaN when fewer than two
         non-noise clusters remain or the score is otherwise undefined.
         """
-        X_arr = as_feature_matrix(X, copy=False)
-        pred = _as_label_vector(labels_pred, "labels_pred")
-        _check_same_length(X_arr.shape[0], pred, "labels_pred", "X rows")
-        noise = _noise_mask(pred)
-        if not np.any(noise):
-            return _internal_score(davies_bouldin_score, X_arr, pred)
-        keep = ~noise
-        return _internal_score(davies_bouldin_score, X_arr[keep], pred[keep])
+        return self._evaluate_internal_metric(
+            X, labels_pred, lambda X_in, pred: _internal_score(davies_bouldin_score, X_in, pred)
+        )
+
+    def silhouette_index(
+        self,
+        X: npt.NDArray[np.float64],
+        labels_pred: npt.NDArray[Any],
+    ) -> float:
+        """Mean silhouette (``sklearn.metrics.silhouette_score``); higher is better.
+
+        Noise points (``-1``) are removed first; above ``SILHOUETTE_MAX_SAMPLES``
+        points it is estimated on a fixed-seed sample, as in ``evaluate``.
+        Returns NaN when the score is undefined.
+        """
+        return self._evaluate_internal_metric(X, labels_pred, self._silhouette)
+
+    def calinski_harabasz_index(
+        self,
+        X: npt.NDArray[np.float64],
+        labels_pred: npt.NDArray[Any],
+    ) -> float:
+        """Calinski-Harabasz index (``sklearn.metrics.calinski_harabasz_score``); higher is better.
+
+        Noise points (``-1``) are removed first. Returns NaN when the score is undefined.
+        """
+        return self._evaluate_internal_metric(
+            X, labels_pred, lambda X_in, pred: _internal_score(calinski_harabasz_score, X_in, pred)
+        )
 
     def f_measure(
         self,
@@ -256,18 +286,11 @@ class ClusteringEvaluator:
         Raises:
             ValueError: if ``beta`` is not a positive finite number.
         """
-        if isinstance(beta, (bool, np.bool_)) or not isinstance(
-            beta, (int, float, np.integer, np.floating)
-        ):
-            raise TypeError(
-                f"beta must be a positive number, got {type(beta).__name__}"
-            )
-        if not np.isfinite(beta) or beta <= 0:
-            raise ValueError(f"beta must be positive and finite, got {beta}")
+        beta_value = check_float("beta", beta, greater_than=0.0)
         true, pred = _validated_pair(labels_true, labels_pred)
         matrix, _, _ = _contingency(true, pred)
         precision, recall = _pairwise_precision_recall(matrix)
-        return _f_beta(precision, recall, float(beta))
+        return _f_beta(precision, recall, beta_value)
 
     def confusion_matrix(
         self,
@@ -367,10 +390,26 @@ class ClusteringEvaluator:
     # ------------------------------------------------------------------ #
     # Internal helpers
     # ------------------------------------------------------------------ #
+    def _evaluate_internal_metric(
+        self,
+        X: npt.NDArray[np.float64],
+        labels_pred: npt.NDArray[Any],
+        scorer: _InternalScorer,
+    ) -> float:
+        """Validate ``X`` and the labels, drop noise points and apply ``scorer``."""
+        X_arr = as_feature_matrix(X, copy=False)
+        pred = as_label_vector(labels_pred, "labels_pred")
+        check_same_length(X_arr.shape[0], pred, "labels_pred", "X rows")
+        noise = noise_mask(pred)
+        if not np.any(noise):
+            return scorer(X_arr, pred)
+        keep = ~noise
+        return scorer(X_arr[keep], pred[keep])
+
     def _silhouette(
         self,
-        X: np.ndarray,
-        labels: np.ndarray,
+        X: npt.NDArray[np.float64],
+        labels: npt.NDArray[Any],
         *,
         n_clusters: int | None = None,
     ) -> float:
@@ -391,80 +430,13 @@ class ClusteringEvaluator:
 # ---------------------------------------------------------------------- #
 # Module-level helpers (private)
 # ---------------------------------------------------------------------- #
-def _as_label_vector(labels: Any, name: str) -> np.ndarray:
-    if labels is None:
-        raise TypeError(f"{name} must be an array, got None")
-    arr = np.asarray(labels)
-    if arr.ndim != 1:
-        raise ValueError(f"{name} must be 1-D, got shape {arr.shape}")
-    if arr.size == 0:
-        raise ValueError(f"{name} must be non-empty")
-    # ARFF readers (scipy.io.arff) return nominal classes as bytes; sklearn rejects them.
-    if arr.dtype.kind == "S" or (
-        arr.dtype == object and any(isinstance(v, bytes) for v in arr)
-    ):
-        arr = np.array(
-            [v.decode("utf-8") if isinstance(v, bytes) else v for v in arr],
-            dtype=object,
-        )
-    if arr.dtype.kind == "f" and not np.all(np.isfinite(arr)):
-        raise ValueError(f"{name} contains NaN or infinite labels")
-    if arr.dtype == object:
-        for v in arr:
-            if v is None:
-                raise ValueError(f"{name} cannot contain None values")
-            if isinstance(v, (float, np.floating)) and not np.isfinite(v):
-                raise ValueError(f"{name} contains NaN or infinite labels")
-    return arr
-
-
-def _check_same_length(n: int, labels: np.ndarray, name: str, other: str) -> None:
-    if labels.shape[0] != n:
-        raise ValueError(
-            f"{name} has {labels.shape[0]} elements but {other} has {n}; lengths must match"
-        )
-
-
 def _validated_pair(
     labels_true: Any, labels_pred: Any
-) -> tuple[np.ndarray, np.ndarray]:
-    true = _as_label_vector(labels_true, "labels_true")
-    pred = _as_label_vector(labels_pred, "labels_pred")
-    _check_same_length(true.shape[0], pred, "labels_pred", "labels_true")
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
+    true = as_label_vector(labels_true, "labels_true")
+    pred = as_label_vector(labels_pred, "labels_pred")
+    check_same_length(true.shape[0], pred, "labels_pred", "labels_true")
     return true, pred
-
-
-def _is_noise_value(value: Any, dtype: np.dtype[Any]) -> bool:
-    if dtype.kind in "iuf":
-        return (
-            not isinstance(value, (bool, np.bool_))
-            and isinstance(value, (int, float, np.integer, np.floating))
-            and value == NOISE_LABEL
-        )
-    if dtype == object:
-        return (
-            not isinstance(value, (bool, np.bool_))
-            and isinstance(value, (int, np.integer))
-            and int(value) == NOISE_LABEL
-        )
-    return False
-
-
-def _noise_mask(labels: np.ndarray) -> np.ndarray:
-    """True where the predicted label is the noise label -1 (numeric labels only)."""
-    if labels.dtype.kind in "iuf":
-        return labels == NOISE_LABEL
-    if labels.dtype == object:
-        return np.array(
-            [
-                not isinstance(v, (bool, np.bool_))
-                and isinstance(v, (int, np.integer))
-                and int(v) == NOISE_LABEL
-                for v in labels
-            ],
-            dtype=bool,
-        )
-    return np.zeros(labels.shape[0], dtype=bool)
 
 
 def mean_pairwise_ari(labelings: list[npt.NDArray[Any]]) -> float:
@@ -476,8 +448,8 @@ def mean_pairwise_ari(labelings: list[npt.NDArray[Any]]) -> float:
 
 
 def _contingency(
-    true: np.ndarray, pred: np.ndarray
-) -> tuple[np.ndarray, list[Any], list[Any]]:
+    true: npt.NDArray[Any], pred: npt.NDArray[Any]
+) -> tuple[npt.NDArray[np.int64], list[Any], list[Any]]:
     try:
         true_order, true_idx = np.unique(true, return_inverse=True)
         pred_order, pred_idx = np.unique(pred, return_inverse=True)
@@ -490,16 +462,16 @@ def _contingency(
     return matrix, true_order.tolist(), pred_order.tolist()
 
 
-def _purity_from_matrix(matrix: np.ndarray) -> float:
+def _purity_from_matrix(matrix: npt.NDArray[np.int64]) -> float:
     return float(matrix.max(axis=0).sum() / matrix.sum())
 
 
-def _comb2(x: np.ndarray) -> int:
+def _comb2(x: npt.NDArray[np.int64]) -> int:
     x = x.astype(np.int64)
     return int((x * (x - 1) // 2).sum())
 
 
-def _pairwise_precision_recall(matrix: np.ndarray) -> tuple[float, float]:
+def _pairwise_precision_recall(matrix: npt.NDArray[np.int64]) -> tuple[float, float]:
     """Pairwise precision and recall. NaN means 'no pairs in the denominator'."""
     tp = _comb2(matrix)
     pred_pairs = _comb2(matrix.sum(axis=0))
@@ -523,8 +495,8 @@ def _f_beta(precision: float, recall: float, beta: float) -> float:
 
 def _internal_score(
     func: Any,
-    X: np.ndarray,
-    labels: np.ndarray,
+    X: npt.NDArray[np.float64],
+    labels: npt.NDArray[Any],
     *,
     n_clusters: int | None = None,
     **kwargs: Any,
@@ -541,9 +513,5 @@ def _internal_score(
 
 
 def _to_float(value: Any, key: str) -> float:
-    if isinstance(value, (bool, np.bool_)):
-        raise TypeError(f"metric '{key}' cannot be a boolean, got {value!r}")
-    try:
-        return float(value)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"metric '{key}' has non-numeric value {value!r}") from exc
+    """A metric value as a float; NaN and +/-inf pass, bools and non-numbers raise ``TypeError``."""
+    return check_float(f"metric '{key}'", value, allow_nan=True, allow_infinite=True)

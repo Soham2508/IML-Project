@@ -8,8 +8,10 @@
    eigenpairs (unsorted and sorted) to the console and to ``pca_report.txt``,
    projects the data, plots the new subspace, the scree plot and the
    reconstruction error for every k, and reports the reconstruction error of
-   the chosen k (plus, for 0/1 encoded categorical columns, how often the
-   rounded reconstruction gives back the original category).
+   the chosen k, overall and on the numeric attributes only (plus, for 0/1
+   encoded categorical columns, how often the rounded reconstruction gives
+   back the original category: reconstructed codes are continuous scores, not
+   observed categories).
 3. Task 3: clusters the original and the PCA-reduced data with the best of
    K-Means, K-Means++ and K-Prototypes (tasks 4-6), over several seeds, and
    compares clustering quality, execution time, stability (mean pairwise ARI
@@ -50,10 +52,22 @@ from iml_project_v3.experiments.execution import (
     DEFAULT_SEEDS,
     config_params,
     fit_matrix,
+    normalize_error_column,
+    prepare_algorithm_params,
     run_algorithm,
 )
 from iml_project_v3.utils.preprocessing import PreparedDataset, prepare_dataset
+from iml_project_v3.utils.validation import check_int_sequence
 from iml_project_v3.utils.visualization import ClusteringVisualizer
+
+__all__ = [
+    "ELIGIBLE_ALGORITHMS",
+    "ISOMAP_NEIGHBORS_SWEEP",
+    "choose_best_algorithm",
+    "compare_spaces",
+    "format_pca_report",
+    "run_dimensionality_analysis",
+]
 
 ELIGIBLE_ALGORITHMS: tuple[str, ...] = ("kmeans", "kmeans++", "kprototypes")
 ISOMAP_NEIGHBORS_SWEEP: tuple[int, ...] = (5, 10, 20, 40)
@@ -69,15 +83,9 @@ def choose_best_algorithm(
     if best_configs is None or best_configs.empty:
         rows = []
         for algorithm in ELIGIBLE_ALGORITHMS:
-            if algorithm == "kprototypes":
-                grid = [{"n_clusters": k, "categorical_features": dataset.categorical_indices}
-                        for k in k_values]
-            else:
-                grid = [{"n_clusters": k} for k in k_values]
+            grid = [prepare_algorithm_params(algorithm, dataset, {"n_clusters": k}) for k in k_values]
             rows.extend(run_algorithm(dataset, algorithm, grid, seeds))
-        runs = pd.DataFrame(rows)
-        runs["error"] = runs["error"].fillna("")
-        best_configs = select_best(summarize(runs))
+        best_configs = select_best(summarize(normalize_error_column(pd.DataFrame(rows))))
     eligible = best_configs[best_configs["algorithm"].isin(ELIGIBLE_ALGORITHMS)]
     if eligible.empty:
         raise ValueError("No K-Means, K-Means++ or K-Prototypes configuration to choose from.")
@@ -85,7 +93,63 @@ def choose_best_algorithm(
     return row["algorithm"], config_params(row["config_id"]), float(row["silhouette_mean"])
 
 
-def _binary_column_agreement(X: np.ndarray, X_hat: np.ndarray) -> float:
+def format_pca_report(
+    pca: PCA,
+    feature_names: Sequence[str] | None = None,
+    precision: int = 4,
+    max_features: int = 30,
+) -> str:
+    """Console text of PCA steps 3-6: mean, covariance, eigenpairs (unsorted and sorted), chosen k."""
+    if pca.mean_ is None:
+        raise RuntimeError("PCA is not fitted; call fit() first.")
+    d = pca.n_features_
+    names = list(feature_names) if feature_names is not None else [f"x{j}" for j in range(d)]
+    if len(names) != d:
+        raise ValueError(f"feature_names has {len(names)} names for {d} features.")
+
+    def fmt(a: npt.NDArray[np.float64]) -> str:
+        with np.printoptions(precision=precision, suppress=True, linewidth=160, threshold=max_features**2):
+            return np.array2string(a)
+
+    lines = [
+        f"PCA on {d} features",
+        "",
+        "Step 3 - mean vector:",
+        *(f"  {name:>28s}: {value:.{precision}f}" for name, value in zip(names, pca.mean_)),
+        "",
+        f"Step 4 - covariance matrix ({d} x {d}):",
+        fmt(pca.covariance_),
+        "",
+        "Step 5 - eigenvalues (numpy.linalg.eigh order):",
+        fmt(pca.eigenvalues_unsorted_),
+        "Step 5 - eigenvectors (columns, same order):",
+        fmt(pca.eigenvectors_unsorted_),
+        "",
+        "Step 6 - eigenvalues sorted by decreasing value:",
+        fmt(pca.eigenvalues_),
+        "Step 6 - explained variance ratio / cumulative:",
+        fmt(pca.explained_variance_ratio_),
+        fmt(pca.cumulative_variance_ratio_),
+        "Step 6 - sorted eigenvectors (columns):",
+        fmt(pca.eigenvectors_),
+        "",
+        (
+            f"Chosen k = {pca.n_components_} (n_components={pca.n_components!r}); "
+            f"retained variance = {pca.cumulative_variance_ratio_[pca.n_components_ - 1]:.{precision}f}"
+        ),
+        f"Projection matrix W ({d} x {pca.n_components_}):",
+        fmt(pca.projection_matrix_),
+    ]
+    return "\n".join(lines)
+
+
+def _numeric_columns(dataset: PreparedDataset) -> list[int]:
+    """Columns of ``dataset.X`` that encode numeric attributes (not categorical codes)."""
+    roles = dataset.info.get("attribute_roles", {})
+    return [j for j, name in enumerate(dataset.feature_names) if roles.get(name) == "numeric"]
+
+
+def _binary_column_agreement(X: npt.NDArray[np.float64], X_hat: npt.NDArray[np.float64]) -> float:
     """Share of 0/1 entries (binary and one-hot columns) recovered by rounding the reconstruction."""
     binary = [j for j in range(X.shape[1]) if set(np.unique(X[:, j])) <= {0.0, 1.0}]
     if not binary:
@@ -98,11 +162,12 @@ def compare_spaces(
     dataset: PreparedDataset,
     algorithm: str,
     params: dict[str, Any],
-    Z: np.ndarray,
+    Z: npt.NDArray[np.float64],
     seeds: Sequence[int],
     evaluator: ClusteringEvaluator | None = None,
-) -> tuple[pd.DataFrame, dict[str, list[np.ndarray]]]:
+) -> tuple[pd.DataFrame, dict[str, list[npt.NDArray[np.int64]]]]:
     """Cluster the original and the PCA-reduced data; one row per space with mean/std metrics."""
+    seeds = check_int_sequence("seeds", seeds, min_value=0)
     evaluator = evaluator or ClusteringEvaluator()
     spaces = {
         "original": (fit_matrix(algorithm, dataset), dict(params)),
@@ -114,7 +179,7 @@ def compare_spaces(
             else dict(params),
         ),
     }
-    labelings: dict[str, list[np.ndarray]] = {}
+    labelings: dict[str, list[npt.NDArray[np.int64]]] = {}
     rows = []
     for space, (X_fit, space_params) in spaces.items():
         records, labels_per_seed = [], []
@@ -124,11 +189,11 @@ def compare_spaces(
             result = model.fit(X_fit).get_result()
             wall = time.perf_counter() - start
             metrics = evaluator.evaluate(dataset.X, result.labels, dataset.y).metrics
-            own = evaluator.evaluate(X_fit, result.labels).metrics
+            own_space_metrics = evaluator.evaluate(X_fit, result.labels).metrics
             records.append({
                 **{k: metrics[k] for k in ("silhouette", "davies_bouldin", "calinski_harabasz",
                                            "ari", "purity", "f_measure")},
-                "silhouette_in_own_space": own["silhouette"],
+                "silhouette_in_own_space": own_space_metrics["silhouette"],
                 "execution_time": result.execution_time,
                 "wall_time": wall,
                 "n_clusters": result.n_clusters,
@@ -153,71 +218,86 @@ def _class_names(dataset: PreparedDataset) -> npt.NDArray[np.object_]:
     return np.array([dataset.class_names[c] for c in dataset.y], dtype=object)
 
 
-def _plot_original_data(viz: ClusteringVisualizer, dataset: PreparedDataset, out_dir: Path) -> None:
+def _plot_original_data(
+    visualizer: ClusteringVisualizer, dataset: PreparedDataset, out_dir: Path
+) -> None:
     """Steps 1-2: the data on its two highest-variance encoded attributes, coloured by class."""
-    top = np.argsort(dataset.X.var(axis=0))[::-1][:2]
-    viz.plot_clusters(
-        dataset.X[:, top], _class_names(dataset), f"{dataset.name}: original data (classes)",
-        out_dir / "step2_original_data.png",
-        x_label=dataset.feature_names[top[0]], y_label=dataset.feature_names[top[1]],
+    top_variance_indices = np.argsort(dataset.X.var(axis=0))[::-1][:2]
+    visualizer.plot_clusters(
+        dataset.X[:, top_variance_indices], _class_names(dataset),
+        f"{dataset.name}: original data (classes)", out_dir / "step2_original_data.png",
+        x_label=dataset.feature_names[top_variance_indices[0]],
+        y_label=dataset.feature_names[top_variance_indices[1]],
     )
 
 
 def _pca_analysis(
     dataset: PreparedDataset,
     variance: float,
-    viz: ClusteringVisualizer,
+    visualizer: ClusteringVisualizer,
     out_dir: Path,
-    say: Callable[[str], None],
-) -> tuple[PCA, dict[str, Any]]:
-    """Steps 3-9: fit the own PCA, print and save its report, plot it and summarise it."""
+    log: Callable[[str], None],
+) -> tuple[PCA, npt.NDArray[np.float64], dict[str, Any]]:
+    """Steps 3-9: fit the own PCA, print and save its report, plot it and summarise it.
+
+    Returns the fitted PCA, the reduced data ``Z`` and the summary.
+    """
     X = dataset.X
-    pca = PCA(n_components=variance).fit(X)
-    Z = pca.transform(X)
-    report = pca.report(dataset.feature_names)
+    pca = PCA(n_components=variance)
+    Z = pca.fit_transform(X)
+    report = format_pca_report(pca, dataset.feature_names)
     with np.printoptions(precision=4, suppress=True, linewidth=160):
         matrices = (
             f"\nOriginal data matrix ({X.shape[0]} x {X.shape[1]}), first 5 rows:\n{X[:5]}\n"
             f"\nStep 7 - transformed data ({X.shape[0]} x {pca.n_components_}), first 5 rows:\n"
             f"{Z[:5]}\n"
         )
-    say(report + matrices)
+    log(report + matrices)
     (out_dir / "pca_report.txt").write_text(report + matrices)
 
     n_features = X.shape[1]
     components = np.arange(1, n_features + 1)
     errors = pca.reconstruction_error_curve(X)
     retained = float(pca.cumulative_variance_ratio_[pca.n_components_ - 1])
-    viz.plot_curves(
+    visualizer.plot_curves(
         components,
         {"explained variance ratio": pca.explained_variance_ratio_,
          "cumulative": pca.cumulative_variance_ratio_},
         "Principal component", "Variance ratio", out_dir / "pca_scree.png",
         f"{dataset.name}: PCA explained variance (k={pca.n_components_} keeps {retained:.0%})",
     )
-    viz.plot_curves(
+    visualizer.plot_curves(
         components, {"MSE": errors}, "Number of components k",
         "Reconstruction MSE", out_dir / "pca_reconstruction_error.png",
         f"{dataset.name}: PCA reconstruction error",
     )
-    viz.plot_clusters(
-        pca.project(X, 2), _class_names(dataset),
-        f"{dataset.name}: data in the first two principal components",
-        out_dir / "step8_pca_subspace.png", x_label="PC1", y_label="PC2",
-    )
+    if n_features >= 2:
+        visualizer.plot_clusters(
+            pca.project(X, 2), _class_names(dataset),
+            f"{dataset.name}: data in the first two principal components",
+            out_dir / "step8_pca_subspace.png", x_label="PC1", y_label="PC2",
+        )
+
+    X_hat = pca.inverse_transform(Z)
+    numeric = _numeric_columns(dataset)
     summary = {
         "n_features": n_features,
         "n_components": pca.n_components_,
         "n_components_rule": variance,
         "retained_variance": retained,
-        "reconstruction_mse": pca.reconstruction_error(X),
+        "reconstruction_mse": errors[pca.n_components_ - 1],
+        "reconstruction_mse_numeric": (
+            float(np.mean((X[:, numeric] - X_hat[:, numeric]) ** 2)) if numeric else float("nan")
+        ),
+        "n_numeric_columns": len(numeric),
         "reconstruction_mse_per_k": errors,
-        "binary_columns_recovered_by_rounding": _binary_column_agreement(X, pca.inverse_transform(Z)),
+        "binary_columns_recovered_by_rounding": _binary_column_agreement(X, X_hat),
         "execution_time": pca.execution_time_,
     }
-    say(f"Step 9 - reconstruction MSE with k={pca.n_components_}: {summary['reconstruction_mse']:.6f}; "
+    log(f"Step 9 - reconstruction MSE with k={pca.n_components_}: {summary['reconstruction_mse']:.6f} "
+        f"(numeric attributes only: {summary['reconstruction_mse_numeric']:.6f}); "
         f"0/1 entries recovered by rounding: {summary['binary_columns_recovered_by_rounding']:.3f}")
-    return pca, summary
+    return pca, Z, summary
 
 
 def _resolve_clustering(
@@ -225,19 +305,19 @@ def _resolve_clustering(
     algorithm: str | None,
     params: dict[str, Any] | None,
     best_configs: pd.DataFrame | None,
-    say: Callable[[str], None],
+    log: Callable[[str], None],
 ) -> tuple[str, dict[str, Any]]:
     """The algorithm and parameters used on the original and reduced data (task 3)."""
     if algorithm is None:
         algorithm, params, silhouette = choose_best_algorithm(dataset, best_configs)
-        say(f"Best of {', '.join(DISPLAY_NAMES[a] for a in ELIGIBLE_ALGORITHMS)} by mean silhouette: "
+        log(f"Best of {', '.join(DISPLAY_NAMES[a] for a in ELIGIBLE_ALGORITHMS)} by mean silhouette: "
             f"{DISPLAY_NAMES[algorithm]} {params} (silhouette {silhouette:.4f})")
     elif algorithm not in ELIGIBLE_ALGORITHMS:
         raise ValueError(f"algorithm must be one of {ELIGIBLE_ALGORITHMS}, got {algorithm!r}.")
-    params = dict(params or {"n_clusters": len(dataset.class_names)})
+    params = prepare_algorithm_params(
+        algorithm, dataset, params or {"n_clusters": len(dataset.class_names)}
+    )
     params.pop("random_state", None)
-    if get_spec(algorithm).uses_mixed_data:
-        params.setdefault("categorical_features", dataset.categorical_indices)
     return algorithm, params
 
 
@@ -261,11 +341,11 @@ def _isomap_analysis(
 
 
 def _plot_pca_vs_isomap(
-    viz: ClusteringVisualizer,
+    visualizer: ClusteringVisualizer,
     dataset: PreparedDataset,
     pca_embedding: npt.NDArray[np.float64],
     isomap_embedding: npt.NDArray[np.float64],
-    labelings: dict[str, list[np.ndarray]],
+    labelings: dict[str, list[npt.NDArray[np.int64]]],
     algorithm: str,
     seed: int,
     n_neighbors: int,
@@ -279,7 +359,7 @@ def _plot_pca_vs_isomap(
         (labelings[original_space][0], "clusters_original", f"{title} on original data (seed {seed})"),
         (labelings[reduced_space][0], "clusters_pca", f"{title} on {reduced_space} (seed {seed})"),
     ):
-        viz.plot_dimensionality_comparison(
+        visualizer.plot_dimensionality_comparison(
             pca_embedding, isomap_embedding, labels, out_dir / f"pca_vs_isomap_{file_tag}.png",
             original_title=f"PCA 2-D: {caption}",
             reduced_title=f"Isomap 2-D (n_neighbors={n_neighbors}): {caption}",
@@ -300,32 +380,38 @@ def run_dimensionality_analysis(
     log: Callable[[str], None] | None = print,
 ) -> dict[str, Any]:
     """Run the whole PCA/Isomap analysis for one data set; returns a JSON-friendly summary."""
-    say = log or (lambda _: None)
+    seeds = check_int_sequence("seeds", seeds, min_value=0)
+    log = log or (lambda _: None)
     dataset = prepare_dataset(dataset_name, str(data_root), encoding)
     out_dir = Path(output_dir) / dataset.name / "dimensionality"
     out_dir.mkdir(parents=True, exist_ok=True)
-    viz = ClusteringVisualizer()
-    say(f"=== PCA / Isomap analysis: {dataset.summary()}")
+    visualizer = ClusteringVisualizer()
+    log(f"=== PCA / Isomap analysis: {dataset.summary()}")
+    has_2d = dataset.X.shape[1] >= 2
+    if not has_2d:
+        log("  (one encoded attribute: the 2-D scatter plots are skipped)")
 
-    _plot_original_data(viz, dataset, out_dir)
-    pca, pca_summary = _pca_analysis(dataset, variance, viz, out_dir, say)
+    if has_2d:
+        _plot_original_data(visualizer, dataset, out_dir)
+    pca, Z, pca_summary = _pca_analysis(dataset, variance, visualizer, out_dir, log)
 
-    algorithm, params = _resolve_clustering(dataset, algorithm, params, best_configs, say)
-    comparison, labelings = compare_spaces(dataset, algorithm, params, pca.transform(dataset.X), seeds)
+    algorithm, params = _resolve_clustering(dataset, algorithm, params, best_configs, log)
+    comparison, labelings = compare_spaces(dataset, algorithm, params, Z, seeds)
     comparison.insert(0, "algorithm", algorithm)
     comparison.insert(1, "params", json.dumps(params))
     comparison.to_csv(out_dir / "clustering_original_vs_pca.csv", index=False)
     with pd.option_context("display.width", 200):
-        say(comparison[["space", "n_features", "silhouette_mean", "ari_mean", "execution_time_mean",
+        log(comparison[["space", "n_features", "silhouette_mean", "ari_mean", "execution_time_mean",
                         "stability_ari_between_seeds", "agreement_ari_original_vs_pca"]]
             .round(4).to_string(index=False))
 
     isomap, isomap_embedding, sweep = _isomap_analysis(dataset.X, isomap_neighbors)
     pd.DataFrame(sweep).to_csv(out_dir / "isomap_neighbors_sweep.csv", index=False)
-    _plot_pca_vs_isomap(
-        viz, dataset, pca.project(dataset.X, 2), isomap_embedding, labelings,
-        algorithm, seeds[0], isomap_neighbors, out_dir,
-    )
+    if has_2d:
+        _plot_pca_vs_isomap(
+            visualizer, dataset, pca.project(dataset.X, 2), isomap_embedding, labelings,
+            algorithm, seeds[0], isomap_neighbors, out_dir,
+        )
 
     summary = {
         "dataset": dataset.name,
@@ -338,5 +424,5 @@ def run_dimensionality_analysis(
                    "neighbors_sweep": sweep},
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
-    say(f"  -> {out_dir}\n")
+    log(f"  -> {out_dir}\n")
     return summary
