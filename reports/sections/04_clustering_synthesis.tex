@@ -226,4 +226,3 @@ Per-iteration time also grows more slowly than the number of clusters $K$. From 
 
 Implementation also shapes raw wall-clock time: our pure-Python \alg{K-Means} takes about $1.8$~ms per iteration on \code{cmc}, against $0.17$~ms for the vectorized NumPy \alg{FCM}, so gaps between our code and scikit-learn reflect the language as much as the algorithm. Absolute times also vary between runs on the same machine: the same \alg{DBSCAN} configuration on \code{cmc} took $2.6$, $10.1$, and $44.1$~ms in three full sweeps. We therefore compare efficiency by scaling slopes and per-iteration costs rather than single wall-clock values. In the main sweep, \alg{K-Prototypes}' incremental online reallocation is the slowest method on \code{TAO-Grid} ($191.5$~ms) and \code{cmc} ($72.6$~ms), because it updates sums and modes after every object move.
 
-\newpage
