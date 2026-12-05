@@ -245,3 +245,6 @@ __marimo__/
 *.xdv
 _minted*/
 auto/
+
+# Built report: rebuild locally with latexmk, do not commit
+reports/main.pdf
