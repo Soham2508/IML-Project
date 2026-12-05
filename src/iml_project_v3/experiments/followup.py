@@ -54,14 +54,15 @@ RC_PARAMS = {
 }
 COLORS = ["#2a6fb0", "#e07b22", "#3a9a4f", "#c23b3b", "#7b52ab", "#8c6d31"]
 
-_DATA: dict[str, object] = {}
+_DATA: dict[tuple[str, str], object] = {}
 EVAL = ClusteringEvaluator()
 
 
 def data(name: str):
-    if name not in _DATA:
-        _DATA[name] = prepare_dataset(name, DATA_ROOT, "ordinal")
-    return _DATA[name]
+    key = (DATA_ROOT, name)
+    if key not in _DATA:
+        _DATA[key] = prepare_dataset(name, DATA_ROOT, "ordinal")
+    return _DATA[key]
 
 
 def sweep(name: str) -> pd.DataFrame:
@@ -84,6 +85,11 @@ def savefig(fig, name: str) -> None:
 def eps_candidates(X, ms, metric):
     dist = k_distance_curve(X, min(ms, X.shape[0]), metric=metric)
     return [e for e in sorted({round(float(v), 6) for v in np.quantile(dist, QUANTILES)}) if e > 0]
+
+
+def _pop_std(values: pd.Series) -> float:
+    """Population standard deviation (ddof=0), as in the rest of iml_project_v3."""
+    return float(values.std(ddof=0))
 
 
 def eligible(k, noise, cap=0.30):
@@ -409,7 +415,7 @@ def stage_fcm_m() -> None:
              .agg(**{c: (c, "mean") for c in ["silhouette", "ari", "pc", "pc_norm", "xb", "n_effective",
                                                "mean_max_u", "frac_max_u_below_0_9", "n_iter",
                                                "converged", "time_ms"]},
-                  silhouette_std=("silhouette", "std"), ari_std=("ari", "std"))
+                  silhouette_std=("silhouette", _pop_std), ari_std=("ari", _pop_std))
              .reset_index())
     save(agg, "fcm_m")
     rc = agg[agg.init == "random_centers"]
@@ -494,7 +500,7 @@ def stage_fcm_final() -> None:
             ev = EVAL.evaluate(D.X, res.labels, D.y).metrics
             rows.append({**r, "C": C, "dbi": ev["davies_bouldin"], "purity": ev["purity"]})
     df = save(pd.DataFrame(rows), "fcm_final_raw")
-    print(df.groupby("dataset").agg(["mean", "std"])[
+    print(df.groupby("dataset").agg(["mean", _pop_std])[
         ["silhouette", "dbi", "ari", "purity", "n_iter", "converged", "time_ms"]].round(4).T.to_string())
 
 
@@ -615,11 +621,12 @@ def run_followup(
         raise SystemExit(f"{SWEEP} does not contain a finished 'cluster' run.")
     OUT, FIG, DATA_ROOT = SWEEP / "followup", SWEEP / "followup" / "plots", data_root
     unknown = set(stages or ()) - set(STAGES)
+    stages = stages or [name for name in STAGES if name != "scaling_plot"]
     if unknown:
         raise SystemExit(f"Unknown stages {sorted(unknown)}; choose from {list(STAGES)}.")
     plt.switch_backend("Agg")
     with plt.rc_context(RC_PARAMS):
-        for name in stages or STAGES:
+        for name in stages:
             t0 = time.perf_counter()
             print(f"== {name}")
             STAGES[name]()
