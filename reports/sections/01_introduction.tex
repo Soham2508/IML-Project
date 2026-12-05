@@ -40,7 +40,7 @@ Crucially, raw ARFF headers do not always capture attribute semantics. On \code{
 
 Each dataset is loaded in full without train/test splits using \code{scipy.io.arff.loadarff}, converting any nominal \code{?} markers to missing values so imputation stays uniform even on complete data. Feature roles are resolved in three transparent stages:
 \begin{enumerate}
-  \item \textbf{Domain overrides:} Known ordered attributes retain their semantics---\code{cmc} education and standard-of-living indices remain ordinal, and \code{Heart-Statlog}'s vessel count (0--3) stays numeric as a true count.
+  \item \textbf{Domain overrides:} Known ordered attributes retain their semantics: \code{cmc} education and standard-of-living indices remain ordinal, and \code{Heart-Statlog}'s vessel count (0--3) stays numeric as a true count.
   \item \textbf{Header nominal attributes:} Declared nominal columns remain categorical.
   \item \textbf{Code detection:} Integer columns with at least 20 rows, at most 6 distinct values spanning at most 10, and a low distinct-value ratio are inferred as binary or nominal codes, automatically recovering all seven coded clinical categories in \code{Heart-Statlog}.
 \end{enumerate}
@@ -48,5 +48,5 @@ Each dataset is loaded in full without train/test splits using \code{scipy.io.ar
 A single deterministic pipeline then produces two aligned views of the same observations:
 \begin{itemize}
   \item \textbf{Numeric view:} Numeric attributes are median-imputed and min--max scaled to the unit interval $[0, 1]$ so large-scale variables (such as serum cholesterol) do not dominate Euclidean distances. Binary attributes are coded as 0/1 indicators, ordinal attributes as equally spaced scores in $[0, 1]$, and multi-level nominal attributes as one-hot indicators. This produces 12 columns on \code{cmc} (versus 21 under pure one-hot encoding), 2 on \code{TAO-Grid}, and 22 on \code{Heart-Statlog}. \alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{FCM}, \alg{PCA}, and \alg{Isomap} all operate on this shared view.
-  \item \textbf{Mixed view:} Designed exclusively for \alg{K-Prototypes}, this view keeps the same scaled $[0, 1]$ numeric columns alongside integer-coded categorical columns. Every algorithm's resulting partition---including \alg{K-Prototypes}---is scored on the shared numeric view so internal geometric metrics remain strictly comparable across all methods.
+  \item \textbf{Mixed view:} Designed exclusively for \alg{K-Prototypes}, this view keeps the same scaled $[0, 1]$ numeric columns alongside integer-coded categorical columns. Every algorithm's resulting partition, including \alg{K-Prototypes}, is scored on the shared numeric view so internal geometric metrics remain strictly comparable across all methods.
 \end{itemize}
