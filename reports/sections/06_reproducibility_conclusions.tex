@@ -17,6 +17,6 @@ Four scope limitations suggest natural extensions:
 \begin{itemize}
   \item \textbf{Lack of a purely categorical benchmark:} None of the three datasets is 100\% categorical, so \alg{K-Modes}~\citep{huang1998kmodes} behavior is analyzed methodologically rather than measured directly.
   \item \textbf{Global density assumptions:} \alg{DBSCAN} relies on a single global density threshold that fails on uniform supports (motivating hierarchical OPTICS or HDBSCAN), and its internal scores cover non-noise observations only.
-  \item \textbf{High-dimensional fuzzy collapse:} Standard \alg{FCM} collapses prototypes for $m \ge 2.0$ on 12D--22D mixed encodings, motivating mixed-attribute fuzzy extensions.
+  \item \textbf{High-dimensional fuzzy prototype loss:} Standard \alg{FCM} experiences partial prototype loss from $m \ge 2.0$ on 12D--22D mixed encodings (and severe collapse to 2 clusters on \code{Heart-Statlog} at $m \ge 2.5$), motivating mixed-attribute fuzzy extensions.
   \item \textbf{Implementation-dependent wall-clock timing:} Raw runtimes reflect Python vs.\ NumPy/Cython overhead as well as asymptotic cost, making repeated scaling slopes and per-iteration timings the reliable efficiency metrics.
 \end{itemize}

@@ -181,7 +181,7 @@ Three patterns characterize \code{TAO-Grid}:
 \subsection{Targeted Diagnostics: \alg{DBSCAN} Search Structures and \alg{FCM} Stopping Rules}
 \label{sec:targeted_studies}
 
-Single-shot timings in grid sweeps suffer operating-system jitter, and early objective-based stopping can mask slow drift in fuzzy memberships. Table~\ref{tab:dbscan_fcm_studies} reports controlled repeated-median timings for \alg{DBSCAN} search indices (left) and exact convergence fidelity across \alg{FCM} stopping rules against a strict $10^{-10}$ reference run (right).
+Single-shot timings in grid sweeps suffer operating-system jitter, and early objective-based stopping can mask slow drift in fuzzy memberships. Table~\ref{tab:dbscan_fcm_studies} reports controlled repeated-median timings for \alg{DBSCAN} search indices (left) and exact convergence fidelity across \alg{FCM} stopping rules against a strict $10^{-10}$ center-shift reference (right). Whereas the primary parameter grid sweeps stopping criteria at the textbook baseline ($m=2.0$, \code{random\_memberships}; Table~\ref{tab:algorithms}), this convergence-fidelity diagnostic re-evaluates every stopping rule at the selected \alg{FCM} configuration ($m=1.5$, \code{random\_centers}).
 
 \begin{table}[htbp]
   \centering

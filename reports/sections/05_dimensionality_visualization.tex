@@ -212,7 +212,7 @@ Comparing raw plots, \alg{PCA}, and \alg{Isomap} highlights three distinctions:
 \subsection{Comparison with Scikit-Learn \alg{PCA} Variants}
 \label{sec:pca_variants}
 
-To verify numerical accuracy and explore memory-bounded and nonlinear alternatives, we benchmarked our covariance \alg{PCA} against scikit-learn's \code{PCA}~\citep{pedregosa2011sklearn}, \code{IncrementalPCA}~\citep{sklearn_ipca}, and \code{KernelPCA}~\citep{scholkopf1998kpca} (linear, RBF, and polynomial kernels, with ridge pre-image inverse transforms) using identical component counts $k$ (Table~\ref{tab:pca_variants}). Because our implementation agrees with \code{sklearn.PCA} and \code{IncrementalPCA} to machine or near-machine numerical precision, separate per-dataset scatter plots are omitted in favor of quantitative discrepancies.
+To verify numerical accuracy and explore memory-bounded and nonlinear alternatives, we benchmarked our covariance \alg{PCA} against scikit-learn's \code{PCA}~\citep{pedregosa2011sklearn}, \code{IncrementalPCA}~\citep{sklearn_ipca}, and \code{KernelPCA}~\citep{scholkopf1998kpca} (linear, RBF, and polynomial kernels, with ridge pre-image inverse transforms) using identical component counts $k$ (Table~\ref{tab:pca_variants}). Because our implementation matches \code{sklearn.PCA} to machine precision, while \code{IncrementalPCA} closely approximates retained variance and pairwise geometry despite noticeable projection drift (Table~\ref{tab:pca_variants}), separate per-dataset scatter plots are omitted in favor of quantitative discrepancies.
 
 \begin{table}[htbp]
   \centering
