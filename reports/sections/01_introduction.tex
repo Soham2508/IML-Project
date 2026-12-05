@@ -10,6 +10,8 @@ All experiments strictly respect unsupervised methodology: the class attribute i
 
 To evaluate clustering behavior across diverse sample sizes, dimensionalities, and feature compositions, we study three complementary UCI benchmarks: Contraceptive Method Choice (\code{cmc}), \code{TAO-Grid} (\code{grid}), and \code{Heart-Statlog}. Table~\ref{tab:datasets} summarizes their structural properties:
 
+\code{TAO-Grid} and \code{Heart-Statlog} are the two datasets carried forward from Work~2, and \code{cmc} is the additional dataset for this work. \code{Heart-Statlog} was selected with the instructor's approval. Its seven coded clinical attributes are treated according to their categorical meanings, as detailed below.
+
 \begin{table}[htbp]
   \centering
   \caption{Summary of the three benchmark datasets after loading and semantic feature-type inference. ``ARFF Types'' shows the raw header declarations; ``Inferred Roles'' shows the semantic types determined by our type-inference rules and domain overrides. All three datasets contain zero missing values.}

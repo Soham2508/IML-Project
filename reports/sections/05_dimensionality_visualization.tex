@@ -3,7 +3,7 @@
 
 \subsection{Covariance-Matrix \alg{PCA} Methodology and Mathematical Diagnostics}
 
-Principal Component Analysis~\citep{pearson1901pca} was implemented from scratch via direct eigendecomposition of the sample covariance matrix (without external PCA libraries). Given the standardized numeric feature matrix $\mathbf{X} \in [0,1]^{n \times d}$ without class labels, the procedure consists of four stages:
+Principal Component Analysis~\citep{pearson1901pca} was implemented from scratch via direct eigendecomposition of the sample covariance matrix (without external PCA libraries). Given the preprocessed numeric feature matrix $\mathbf{X} \in [0,1]^{n \times d}$ without class labels, the procedure consists of four stages:
 \begin{itemize}
   \item \textbf{Centering and covariance estimation:} Compute the $d$-dimensional feature mean $\boldsymbol{\mu} = \frac{1}{n}\sum_i \mathbf{x}_i$ and the $d \times d$ sample covariance matrix $\boldsymbol{\Sigma} = \frac{1}{n-1}(\mathbf{X}-\boldsymbol{\mu})^\top(\mathbf{X}-\boldsymbol{\mu})$.
   \item \textbf{Eigendecomposition and component selection:} Compute exact real eigenvalues and orthonormal eigenvectors of symmetric $\boldsymbol{\Sigma}$ via \code{numpy.linalg.eigh} (canonicalizing each eigenvector's sign so its largest-magnitude entry is positive for determinism), order them by decreasing eigenvalue $\lambda_1 \ge \dots \ge \lambda_d$, and retain the smallest $k$ achieving $90\%$ cumulative explained variance ($\sum_{j=1}^k \lambda_j / \sum_{j=1}^d \lambda_j \ge 0.90$) to form the $d \times k$ projection matrix $\mathbf{W}$.
@@ -28,6 +28,28 @@ Table~\ref{tab:pca_diagnostics} summarizes the resulting \alg{PCA} diagnostics a
     \bottomrule
   \end{tabularx}
 \end{table}
+
+To make the numerical PCA outputs visible in the report as well as in the run diagnostics, Table~\ref{tab:pca_excerpts} gives selected entries for each dataset: the first two feature means, the leading $2\times2$ covariance block, the three largest sorted eigenvalues, the corresponding $2\times2$ block of the projection matrix, and the first sample's first two original and transformed coordinates. The full vectors and matrices, unsorted and sorted eigenpairs, and five-row previews are retained in the per-dataset diagnostic files.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Selected numerical PCA diagnostic excerpts (rounded). Coordinate pairs refer to the first two preprocessed features or principal components, respectively.}
+  \label{tab:pca_excerpts}
+  \scriptsize
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Dataset} & \textbf{Mean, covariance and spectrum} & \textbf{Projection and first sample} \\
+    \midrule
+    \code{cmc} & Mean $\boldsymbol{\mu}_{1:2}=(0.5012,\,0.6529)$; covariance block $\boldsymbol{\Sigma}_{1:2,1:2}=\left[\begin{smallmatrix}0.0622&-0.0040\\-0.0040&0.1145\end{smallmatrix}\right]$; sorted $\lambda_{1:3}=(0.4083,\,0.3133,\,0.1918)$. & Projection block $\mathbf{W}_{1:2,1:2}=\left[\begin{smallmatrix}-0.0809&-0.0004\\-0.3074&-0.1601\end{smallmatrix}\right]$. The first sample begins $\mathbf{x}_{1,1:2}=(0.9394,\,0.3333)$ and maps to $\mathbf{z}_{1,1:2}=(-0.0377,\,0.8876)$. \\
+    \code{TAO-Grid} & Mean $\boldsymbol{\mu}_{1:2}=(0.5000,\,0.5000)$; covariance block $\boldsymbol{\Sigma}_{1:2,1:2}=\left[\begin{smallmatrix}0.0611&0\\0&0.0611\end{smallmatrix}\right]$; sorted $\lambda_{1:2}=(0.0611,\,0.0611)$. & Projection block $\mathbf{W}_{1:2,1:2}=\left[\begin{smallmatrix}1&0\\0&1\end{smallmatrix}\right]$. The first sample begins $\mathbf{x}_{1,1:2}=(0.2083,\,0.5000)$ and maps to $\mathbf{z}_{1,1:2}=(-0.2917,\,0.0000)$. \\
+    \code{Heart-Statlog} & Mean $\boldsymbol{\mu}_{1:2}=(0.5299,\,0.6778)$; covariance block $\boldsymbol{\Sigma}_{1:2,1:2}=\left[\begin{smallmatrix}0.0360&-0.0084\\-0.0084&0.2192\end{smallmatrix}\right]$; sorted $\lambda_{1:3}=(0.8120,\,0.4983,\,0.3706)$. & Projection block $\mathbf{W}_{1:2,1:2}=\left[\begin{smallmatrix}-0.0461&-0.0265\\-0.1804&0.1398\end{smallmatrix}\right]$. The first sample begins $\mathbf{x}_{1,1:2}=(0.5208,\,1.0000)$ and maps to $\mathbf{z}_{1,1:2}=(-0.7961,\,-0.7852)$. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The complete PCA diagnostics required by the assignment---the mean vector, covariance matrix, eigenvalues and eigenvectors before and after sorting, projection matrix, original matrix preview, and first five transformed rows---are printed to the console and saved in the generated \code{pca\_report.txt} for each dataset under \code{results/experiment\_results\_3/<dataset>/dimensionality/}.
 
 \begin{figure}[htbp]
   \centering
@@ -85,10 +107,32 @@ To assess the impact of dimensionality reduction on downstream clustering, we co
   }
 \end{table}
 
+The 90\% variance rule leaves \code{TAO-Grid} at two dimensions, so that row does not test dimensionality reduction. We therefore also forced a one-component PCA and repeated the same \alg{K-Prototypes} configuration ($K=3$, $\gamma=0.1$, no categorical columns) across the same 10 seeds. This stress test retains 50\% of the variance and incurs reconstruction MSE $0.03053$. Table~\ref{tab:grid_pca_stress} reports the quality and runtime trade-off; all quality metrics are evaluated in the shared original feature space. The per-seed comparison is saved as \path{results/experiment_results_3/grid/dimensionality/clustering_pca_k1_comparison.csv}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{TAO-Grid clustering with forced 1D PCA versus the original 2D input (10 seeds; mean $\pm$ population standard deviation). Silhouette, ARI, and Purity are computed in the shared original space.}
+  \label{tab:grid_pca_stress}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}l c c c c c c c@{}}
+    \toprule
+    \textbf{Space} & $d$ & \textbf{Retained} & \textbf{Recon. MSE} & \textbf{Sil. (orig.)} $\uparrow$ & \textbf{ARI} $\uparrow$ & \textbf{Purity} $\uparrow$ & \textbf{Time (ms)} $\downarrow$ \\
+    \midrule
+    Original & 2 & 100\% & --- & $0.3723 \pm 0.0000$ & $0.2493 \pm 0.0064$ & $78.56\% \pm 0.18\%$ & $193.44 \pm 75.35$ \\
+    PCA ($k=1$) & 1 & 50\% & 0.03053 & $0.2453 \pm 0.0006$ & $0.2323 \pm 0.0010$ & $74.43\% \pm 0.13\%$ & $72.05 \pm 0.94$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+Reducing to one component lowers mean runtime by 62.7\% (193.44 to 72.05~ms), but also lowers shared-space Silhouette, ARI, and Purity; the original-to-reduced partition agreement is only 0.2973. Seed-to-seed stability rises from 0.6408 to 0.8990, showing that the compressed representation is more repeatable even though it recovers a different, weaker partition. The higher one-dimensional Silhouette measured within the reduced space ($0.5760$) is not directly comparable to the shared-space value because the projection changes the geometry.
+
 Examining the four evaluation dimensions in Table~\ref{tab:orig_vs_pca}:
 \begin{itemize}
   \item \textbf{Clustering quality:} \alg{PCA} preserves clustering quality completely on \code{cmc} ($\text{Sil}=0.3588$ vs.\ $0.3589$, agreement $\text{ARI}=0.9830$) and \emph{marginally improves} both internal and external quality on \code{Heart-Statlog} ($\text{ARI}=0.3058$ vs.\ $0.3011$, Purity $76.4\%$ vs.\ $76.2\%$, DBI $2.008$ vs.\ $2.010$) by filtering out $8.4\%$ low-variance noise while retaining $91.6\%$ of the signal. Note that own-space Silhouette increases artificially ($0.394$ on \code{cmc}, $0.204$ on \code{Heart-Statlog}) simply because dropping trailing variance shrinks intra-cluster radii.
-  \item \textbf{Computational efficiency:} On \code{Heart-Statlog} ($54.5\%$ feature reduction), \alg{K-Means++} runtime drops by \textbf{45.0\%} ($7.43\text{ ms} \to 4.08\text{ ms}$). On \code{cmc}, although each iteration is cheaper in 7D than 12D, slightly more iterations on some seeds keep mean runtime virtually unchanged ($30.48\text{ ms}$). On \code{TAO-Grid}, no features are removed ($2 \to 2$), so runtime is unchanged.
+  \item \textbf{Computational efficiency:} On \code{Heart-Statlog} ($54.5\%$ feature reduction), \alg{K-Means++} runtime drops by \textbf{45.0\%} ($7.43\text{ ms} \to 4.08\text{ ms}$). On \code{cmc}, although each iteration is cheaper in 7D than 12D, slightly more iterations on some seeds keep mean runtime virtually unchanged ($30.48\text{ ms}$). The 90\% variance rule leaves \code{TAO-Grid} at 2D; the separate forced $k=1$ comparison above shows the runtime/quality trade-off when it is actually compressed.
   \item \textbf{Stability:} Removing noisy minor components improves seed-to-seed consistency on \emph{both} reducible datasets: pairwise stability ARI rises from $0.7729 \to 0.7871$ on \code{cmc} and substantially from $0.5419 \to 0.6218$ ($+0.080$) on \code{Heart-Statlog}.
   \item \textbf{Interpretability trade-off:} The primary cost of \alg{PCA} is reduced direct interpretability: centroids in principal-component space are linear combinations of all original numeric and one-hot features (e.g., PC1 on \code{cmc} mixes \code{hoccupation=3} ($+0.66$), \code{hoccupation=1} ($-0.56$), and \code{weducation} ($-0.31$)), whereas original-space centroids and especially \alg{K-Prototypes}' native modes can be read directly in domain units.
 \end{itemize}
