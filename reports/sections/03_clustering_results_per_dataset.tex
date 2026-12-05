@@ -85,26 +85,30 @@ Three findings stand out on \code{cmc}:
   }
 \end{table}
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
-  \begin{subfigure}[b]{0.44\linewidth}
+  \begin{subfigure}[b]{0.47\linewidth}
+    \centering
     \includegraphics[width=\linewidth]{grid/k_selection_silhouette.png}
     \caption{Silhouette vs.\ $K$/$C$}
     \label{fig:grid_ksil}
   \end{subfigure}\hfill
-  \begin{subfigure}[b]{0.44\linewidth}
+  \begin{subfigure}[b]{0.47\linewidth}
+    \centering
     \includegraphics[width=\linewidth]{grid/elbow_kmeans.png}
     \caption{\alg{K-Means} SSE elbow}
     \label{fig:grid_elbow}
   \end{subfigure}
   \par\smallskip
-  \begin{subfigure}[b]{0.44\linewidth}
-    \includegraphics[width=\linewidth]{grid/confusion_birch.png}
+  \begin{subfigure}[b]{0.54\linewidth}
+    \centering
+    \includegraphics[height=4.0cm,keepaspectratio]{grid/confusion_birch.png}
     \caption{\alg{BIRCH} ($K{=}3$) confusion}
     \label{fig:grid_conf}
   \end{subfigure}\hfill
-  \begin{subfigure}[b]{0.44\linewidth}
-    \includegraphics[width=\linewidth]{diagnostics/dbscan_grid_cosine.pdf}
+  \begin{subfigure}[b]{0.42\linewidth}
+    \centering
+    \includegraphics[height=4.0cm,keepaspectratio]{diagnostics/dbscan_grid_cosine.pdf}
     \caption{\alg{DBSCAN} cosine wedges from $(0,0)$}
     \label{fig:grid_dbscan_cos}
   \end{subfigure}

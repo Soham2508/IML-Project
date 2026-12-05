@@ -49,16 +49,16 @@ Crucially, optimal parameters are strictly \textbf{dataset-specific rather than 
 \subsection{\alg{DBSCAN} and \alg{BIRCH}: Parameter Interactions}
 \label{sec:dbscan_birch_study}
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
-  \includegraphics[width=0.92\linewidth]{diagnostics/dbscan_params.pdf}
+  \includegraphics[width=0.90\linewidth]{diagnostics/dbscan_params.pdf}
   \caption{\alg{DBSCAN} parameter interactions under Euclidean distance: cluster count (log scale), noise share, and non-noise Silhouette versus $\varepsilon$ across \code{minPts}. Filled points satisfy $2 \le K \le 15$ and noise $\le 30\%$.}
   \label{fig:dbscan_params}
 \end{figure}
 
 Figure~\ref{fig:dbscan_params} and Table~\ref{tab:dbscan_metric} expose two coupled density interactions. First, noise falls monotonically as $\varepsilon$ expands, while cluster count rises to a fragmentation peak (up to 85 tiny clusters on \code{cmc}) before merging toward a single component; internal Silhouette peaks precisely where 86\%--96\% of points are discarded as noise, making an explicit noise cap mandatory. Increasing \code{minPts} shifts every curve rightward and dampens fragmentation.
 
-\begin{table}[htbp]
+\begin{table}[!htb]
   \centering
   \caption{Best eligible \alg{DBSCAN} configuration per distance metric alongside alternative noise caps and the $\text{minPts}=2d$ rule~\citep{sander1998gdbscan}. Silhouette covers non-noise points only.}
   \label{tab:dbscan_metric}
@@ -89,16 +89,16 @@ Figure~\ref{fig:dbscan_params} and Table~\ref{tab:dbscan_metric} expose two coup
 
 Table~\ref{tab:dbscan_metric} further highlights how fragile \alg{DBSCAN}'s model selection is to constraints: switching noise caps (20\% on \code{cmc}, 40\% on \code{Heart-Statlog}) replaces winners with 15-cluster solutions, switching to cosine metric on \code{Heart-Statlog} lifts ARI to $0.215$, and raising \code{minPts} to $2d=44$ transforms \code{Heart-Statlog} from a degenerate split into a clinically competitive partition ($\text{ARI}=0.307$).
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
-  \includegraphics[width=0.95\linewidth]{diagnostics/birch_params.pdf}
+  \includegraphics[width=0.92\linewidth]{diagnostics/birch_params.pdf}
   \caption{\alg{BIRCH} Silhouette across (\code{threshold}, $K$) pairs (averaged over $B \in \{10,25,50\}$; ``(K=$k$)'' denotes leaf-capped outputs) alongside raw CF leaf counts without global merging (right, log scale).}
   \label{fig:birch_params}
 \end{figure}
 
 For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one-way interaction: while the CF tree retains at least $K$ leaves, $K$ controls the output (Silhouette shifts by $\le 0.063$ across thresholds on \code{cmc} and $\le 0.052$ on \code{Heart-Statlog}), and \code{branching\_factor} varies mean Silhouette by at most $0.010$. Once leaves fall below $K$---only observed on 2D \code{TAO-Grid}, where \code{threshold} $=0.2, 0.3, 0.5$ caps clusters at $5, 3, 1$---\code{threshold} dictates granularity. Because CF trees insert samples sequentially, Table~\ref{tab:birch_order} measures permutation stability over 10 random row orders: coarse 2D trees (\code{TAO-Grid}) prove highly order-dependent (minimum pairwise ARI $0.01$), whereas fine trees (\code{cmc}, hundreds of leaves) stay highly consistent (pairwise ARI $0.96$).
 
-\begin{table}[htbp]
+\begin{table}[!htb]
   \centering
   \caption{\alg{BIRCH} sensitivity to insertion order across 10 random row permutations ($\text{mean} \pm \text{std}$, plus mean and minimum pairwise ARI between permuted partitions).}
   \label{tab:birch_order}
@@ -117,7 +117,7 @@ For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one-way interaction: w
 \subsection{Optimal $K$, Seeding (\alg{K-Means++}), and Distance Metric}
 \label{sec:km_metric}
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/kmeans_k_selection.pdf}
   \caption{Label-free $K$ selection for own \alg{K-Means} (squared Euclidean, 10 seeds): Silhouette ($\text{mean} \pm \text{std}$, top) and SSE elbow curves (bottom). Only \code{TAO-Grid} exhibits a distinct, zero-variance peak at $K=3$.}
@@ -126,7 +126,7 @@ For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one-way interaction: w
 
 Figure~\ref{fig:kmeans_k} shows how Silhouette and SSE elbow methods complement each other. Silhouette picks $K=3$ decisively on \code{TAO-Grid} ($\text{std} < 0.001$), whereas on \code{cmc} ($K=3$ vs.\ $4$) and \code{Heart-Statlog} (flat $0.161$--$0.182$ span) differences lie within one seed standard deviation. SSE curves lack sharp elbows, though their steepest drops ($-26\%$ at $K=3$ on \code{cmc}, $-38\%$ on \code{TAO-Grid}) corroborate Silhouette. Notably, optimal geometric $K$ matches class counts on \code{cmc} (3) and \code{Heart-Statlog} (2) but not on \code{TAO-Grid} (3 Voronoi cells for 2 intertwined spirals).
 
-\begin{table}[htbp]
+\begin{table}[!htb]
   \centering
   \caption{Own \alg{K-Means} vs.\ \alg{K-Means++} averaged across $K \in \{2,\dots,10\}$ and 10 seeds (90 runs per cell). Squared Euclidean pairs with mean updates; Manhattan pairs with median updates.}
   \label{tab:km_vs_kmpp}
@@ -155,7 +155,7 @@ Table~\ref{tab:km_vs_kmpp} confirms that \alg{K-Means++} strictly improves both 
 
 We tested all nine cluster counts $C \in \{2,\dots,10\}$ across $m \in \{1.5, 2.0, 2.5, 3.0\}$ in the main sweep and extended diagnostics down to $m \in \{1.1, 1.25\}$ (\code{max\_iter} $= 1{,}000$; Figure~\ref{fig:fcm_study}). Silhouette at $m=1.5$ selects $C=3$ on \code{cmc}, $C=3$ on \code{TAO-Grid}, and $C=2$ on \code{Heart-Statlog}.
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/fcm_m_study.pdf}
   \caption{\alg{FCM} behavior across $C \in \{2,\dots,10\}$ and six fuzzifiers (\code{random\_centers}, 10 seeds): crisp Silhouette (top), non-empty clusters against requested $C$ (middle), and fraction of fuzzy points with max membership $< 0.9$ (bottom). At $m \ge 2.5$ on \code{Heart-Statlog}, extra prototypes collapse to leave only 2 effective clusters.}
@@ -183,7 +183,7 @@ Clearly, internal indices capture Euclidean compactness rather than domain class
 
 To avoid redundant single-run plots and noisy OS jitter, Figure~\ref{fig:scaling_controlled} presents controlled repeated-median runtimes isolating sample size ($n$), dimensionality ($d$), and cluster count ($K$), alongside per-iteration normalization for iterative methods.
 
-\begin{figure}[htbp]
+\begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/scaling.pdf}
   \caption{Controlled scalability benchmark (medians of 3--5 runs). Left: total time vs.\ subsample size $n$ (log--log) on \code{cmc}. Middle: runtime vs.\ feature count $d$. Right: runtime vs.\ cluster count $K$. Middle and right panels normalize \alg{K-Means} and \alg{FCM} by iteration count.}
