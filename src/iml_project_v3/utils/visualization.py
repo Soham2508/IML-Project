@@ -6,11 +6,13 @@ it never runs clustering, PCA, Isomap, or metric evaluation internally.
 
 Headless rendering uses Matplotlib's object-oriented ``Figure`` and
 ``FigureCanvasAgg`` directly, avoiding global ``pyplot`` state or import-time
-backend overrides.
+backend overrides. Every figure is saved at the visualizer's ``dpi``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -21,50 +23,35 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from iml_project_v3.utils.contracts import NOISE_LABEL, is_noise_label
-from iml_project_v3.utils.validation import as_feature_matrix
+from iml_project_v3.utils.labels import (
+    NOISE_LABEL,
+    as_label_vector,
+    is_noise_label,
+    unique_labels_ordered,
+)
+from iml_project_v3.utils.statistics import nan_mean_std
+from iml_project_v3.utils.validation import (
+    as_1d_float_array,
+    as_feature_matrix,
+    check_int,
+    check_non_empty_str,
+)
 
+__all__ = ["DEFAULT_DPI", "ClusteringVisualizer", "cluster_color_map", "scatter_labeled"]
+
+DEFAULT_DPI = 300
 _NOISE_COLOR = "gray"
 _NOISE_MARKER = "x"
 
 
-def _validate_labels(labels: Any, n_samples: int) -> npt.NDArray[Any]:
-    """Validate 1-D discrete cluster or class labels matching ``n_samples``."""
-    if labels is None:
-        raise TypeError("labels must be a 1-D array-like, got None.")
-    arr = np.asarray(labels)
-    if arr.ndim != 1:
-        raise ValueError(f"labels must be one-dimensional, got {arr.ndim}-D.")
-    if arr.shape[0] != n_samples:
-        raise ValueError(
-            f"Number of labels ({arr.shape[0]}) must match number of samples ({n_samples})."
-        )
-    if np.issubdtype(arr.dtype, np.floating) and not np.all(np.isfinite(arr)):
-        raise ValueError("labels cannot contain NaN or infinite values.")
-    if arr.dtype == object and any(v is None for v in arr):
-        raise ValueError("labels cannot contain None values.")
-    return arr
-
-
-def _unique_labels_ordered(labels: npt.NDArray[Any]) -> list[Any]:
-    """Return deterministic unique labels (sorted if comparable, else first-seen)."""
-    try:
-        return list(np.unique(labels))
-    except TypeError:
-        seen: dict[Any, None] = {}
-        for item in labels.tolist():
-            seen.setdefault(item, None)
-        return list(seen)
-
-
-def _cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
+def cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
     """Map every non-noise label consistently to a colour in ``tab20``."""
-    regular = [lbl for lbl in unique_labels if not is_noise_label(lbl)]
+    regular = [label for label in unique_labels if not is_noise_label(label)]
     cmap = matplotlib.colormaps["tab20"]
-    return {lbl: cmap(index % 20) for index, lbl in enumerate(regular)}
+    return {label: cmap(index % 20) for index, label in enumerate(regular)}
 
 
-def _scatter_labeled(
+def scatter_labeled(
     ax: Axes,
     embedding: npt.NDArray[np.float64],
     labels: npt.NDArray[Any],
@@ -114,15 +101,33 @@ def _validate_save_path(save_path: str | Path) -> Path:
     return path
 
 
-def _validate_non_empty_str(value: Any, name: str) -> str:
-    """Validate that ``value`` is a non-empty string."""
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string.")
-    return value
+@contextmanager
+def _figure_canvas(
+    figsize: tuple[float, float],
+    save_path: Path,
+    *,
+    dpi: int,
+    bbox_inches: str | None = None,
+) -> Iterator[Figure]:
+    """Headless figure; on a clean exit it is laid out and saved, and it is always cleared."""
+    fig = Figure(figsize=figsize)
+    FigureCanvasAgg(fig)
+    try:
+        yield fig
+        fig.tight_layout()
+        fig.savefig(save_path, dpi=dpi, bbox_inches=bbox_inches)
+    finally:
+        fig.clear()
 
 
 class ClusteringVisualizer:
     """Create and save visualizations for Work 3 clustering experiments."""
+
+    def __init__(self, dpi: int = DEFAULT_DPI) -> None:
+        self.dpi = check_int("dpi", dpi, min_value=1)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(dpi={self.dpi})"
 
     def plot_original_data(
         self,
@@ -164,19 +169,13 @@ class ClusteringVisualizer:
         x_idx, y_idx = int(dimensions[0]), int(dimensions[1])
         out_path = _validate_save_path(save_path)
 
-        fig = Figure(figsize=(8, 6))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((8, 6), out_path, dpi=self.dpi) as fig:
             ax = fig.subplots()
             ax.scatter(X_arr[:, x_idx], X_arr[:, y_idx], alpha=0.7, s=18)
             ax.set_xlabel(feature_names[x_idx])
             ax.set_ylabel(feature_names[y_idx])
             ax.set_title(title)
             ax.grid(True, alpha=0.3)
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=300)
-        finally:
-            fig.clear()
         return out_path
 
     def plot_clusters(
@@ -190,17 +189,15 @@ class ClusteringVisualizer:
     ) -> Path:
         """Save a 2-D scatter plot of clustering (or ground-truth) labels."""
         X_arr = as_feature_matrix(X_2d, "X_2d", exact_cols=2)
-        labels_arr = _validate_labels(labels, X_arr.shape[0])
+        labels_arr = as_label_vector(labels, "labels", n_samples=X_arr.shape[0])
         out_path = _validate_save_path(save_path)
 
-        unique_labels = _unique_labels_ordered(labels_arr)
-        color_map = _cluster_color_map(unique_labels)
+        unique_labels = unique_labels_ordered(labels_arr)
+        color_map = cluster_color_map(unique_labels)
 
-        fig = Figure(figsize=(8, 6))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((8, 6), out_path, dpi=self.dpi, bbox_inches="tight") as fig:
             ax = fig.subplots()
-            _scatter_labeled(ax, X_arr, labels_arr, unique_labels, color_map)
+            scatter_labeled(ax, X_arr, labels_arr, unique_labels, color_map)
             ax.set_title(title)
             ax.set_xlabel(x_label)
             ax.set_ylabel(y_label)
@@ -208,22 +205,15 @@ class ClusteringVisualizer:
 
             if len(unique_labels) <= 8:
                 ax.legend(loc="best", frameon=True)
-                fig.tight_layout()
             else:
                 # Place large legends outside the plot area so points stay visible.
-                ncol = 1 if len(unique_labels) <= 15 else 2
                 ax.legend(
                     loc="upper left",
                     bbox_to_anchor=(1.02, 1.0),
                     borderaxespad=0.0,
-                    ncol=ncol,
+                    ncol=1 if len(unique_labels) <= 15 else 2,
                     fontsize="small",
                 )
-                fig.tight_layout()
-
-            fig.savefig(out_path, dpi=300, bbox_inches="tight")
-        finally:
-            fig.clear()
         return out_path
 
     def plot_algorithm_comparison(
@@ -241,45 +231,23 @@ class ClusteringVisualizer:
         """
         if not isinstance(results, dict) or not results:
             raise ValueError("results must be a non-empty dictionary.")
-        metric_label = _validate_non_empty_str(metric, "metric")
+        metric_label = check_non_empty_str("metric", metric)
         out_path = _validate_save_path(save_path)
 
         algorithm_names: list[str] = []
         mean_scores: list[float] = []
         std_scores: list[float] = []
         all_nan_flags: list[bool] = []
-
         for algorithm, scores in results.items():
-            _validate_non_empty_str(algorithm, "algorithm name")
-            try:
-                raw = np.asarray(scores)
-                if np.iscomplexobj(raw):
-                    raise TypeError("scores cannot be complex")
-                scores_arr = np.asarray(raw, dtype=np.float64)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(f"Invalid scores for {algorithm!r}: {exc}") from exc
-
-            if scores_arr.ndim != 1 or scores_arr.size == 0:
-                raise ValueError(
-                    f"{algorithm!r} must have a non-empty 1-D sequence of scores."
-                )
-            if np.any(np.isinf(scores_arr)):
-                raise ValueError(f"{algorithm!r} contains infinite metric values.")
-
-            finite = scores_arr[~np.isnan(scores_arr)]
+            check_non_empty_str("algorithm name", algorithm)
+            scores_arr = as_1d_float_array(scores, f"scores of {algorithm!r}", allow_nan=True)
+            mean, std, n_valid = nan_mean_std(scores_arr.tolist())
             algorithm_names.append(algorithm)
-            if finite.size == 0:
-                mean_scores.append(0.0)
-                std_scores.append(0.0)
-                all_nan_flags.append(True)
-            else:
-                mean_scores.append(float(np.mean(finite)))
-                std_scores.append(float(np.std(finite, ddof=0)))
-                all_nan_flags.append(False)
+            all_nan_flags.append(n_valid == 0)
+            mean_scores.append(0.0 if n_valid == 0 else mean)
+            std_scores.append(0.0 if n_valid == 0 else std)
 
-        fig = Figure(figsize=(9, 6))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((9, 6), out_path, dpi=self.dpi) as fig:
             ax = fig.subplots()
             x_positions = np.arange(len(algorithm_names))
             ax.bar(
@@ -290,32 +258,20 @@ class ClusteringVisualizer:
                 alpha=0.8,
                 error_kw={"elinewidth": 1.5},
             )
-            for pos, is_na in zip(x_positions, all_nan_flags):
+            for position, is_na in zip(x_positions, all_nan_flags):
                 if is_na:
                     ax.text(
-                        pos,
-                        0.0,
-                        "N/A",
-                        ha="center",
-                        va="bottom",
-                        fontsize="small",
-                        color="gray",
+                        position, 0.0, "N/A", ha="center", va="bottom",
+                        fontsize="small", color="gray",
                     )
-
             ax.set_xticks(x_positions)
             ax.set_xticklabels(algorithm_names, rotation=30, ha="right")
             ax.set_xlabel("Clustering Algorithm")
             ax.set_ylabel(metric_label)
             ax.set_title(
-                title
-                if title is not None
-                else f"Clustering Algorithm Comparison - {metric_label}"
+                title if title is not None else f"Clustering Algorithm Comparison - {metric_label}"
             )
             ax.grid(axis="y", alpha=0.3)
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=300)
-        finally:
-            fig.clear()
         return out_path
 
     def plot_parameter_sensitivity(
@@ -333,49 +289,19 @@ class ClusteringVisualizer:
         line) as long as at least one metric value is finite; ``±inf`` values
         are rejected.
         """
-        param_label = _validate_non_empty_str(parameter_name, "parameter_name")
-        metric_label = _validate_non_empty_str(metric_name, "metric_name")
+        param_label = check_non_empty_str("parameter_name", parameter_name)
+        metric_label = check_non_empty_str("metric_name", metric_name)
         out_path = _validate_save_path(save_path)
-
-        try:
-            raw_params = np.asarray(parameter_values)
-            raw_metrics = np.asarray(metric_values)
-            if np.iscomplexobj(raw_params) or np.iscomplexobj(raw_metrics):
-                raise TypeError("values cannot be complex")
-            params_arr = np.asarray(raw_params, dtype=np.float64)
-            metrics_arr = np.asarray(raw_metrics, dtype=np.float64)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"parameter_values and metric_values must be numerical: {exc}"
-            ) from exc
-
-        if params_arr.ndim != 1 or metrics_arr.ndim != 1:
-            raise ValueError("parameter_values and metric_values must be 1-D.")
-        if params_arr.size == 0 or metrics_arr.size == 0:
-            raise ValueError("parameter_values and metric_values cannot be empty.")
+        params_arr = as_1d_float_array(parameter_values, "parameter_values")
+        metrics_arr = as_1d_float_array(
+            metric_values, "metric_values", allow_nan=True, require_any_finite=True
+        )
         if params_arr.size != metrics_arr.size:
-            raise ValueError(
-                "parameter_values and metric_values must have the same length."
-            )
-        if not np.all(np.isfinite(params_arr)):
-            raise ValueError("parameter_values must be finite.")
-        if np.any(np.isinf(metrics_arr)):
-            raise ValueError("metric_values cannot contain infinite values.")
-        if not np.any(np.isfinite(metrics_arr)):
-            raise ValueError("metric_values must contain at least one finite value.")
+            raise ValueError("parameter_values and metric_values must have the same length.")
 
-        fig = Figure(figsize=(9, 6))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((9, 6), out_path, dpi=self.dpi) as fig:
             ax = fig.subplots()
-            ax.plot(
-                params_arr,
-                metrics_arr,
-                marker="o",
-                linestyle="-",
-                linewidth=2,
-                markersize=6,
-            )
+            ax.plot(params_arr, metrics_arr, marker="o", linestyle="-", linewidth=2, markersize=6)
             ax.set_xlabel(param_label)
             ax.set_ylabel(metric_label)
             ax.set_title(
@@ -384,10 +310,6 @@ class ClusteringVisualizer:
                 else f"Parameter Sensitivity: {param_label} vs {metric_label}"
             )
             ax.grid(True, alpha=0.3)
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=300)
-        finally:
-            fig.clear()
         return out_path
 
     def plot_dimensionality_comparison(
@@ -400,50 +322,39 @@ class ClusteringVisualizer:
         reduced_title: str = "Reduced representation",
     ) -> Path:
         """Compare two 2-D embeddings side by side using a shared colour/legend map."""
-        orig_arr = as_feature_matrix(
-            original_embedding, "original_embedding", exact_cols=2
-        )
-        red_arr = as_feature_matrix(
-            reduced_embedding, "reduced_embedding", exact_cols=2
-        )
-        if orig_arr.shape[0] != red_arr.shape[0]:
+        original_arr = as_feature_matrix(original_embedding, "original_embedding", exact_cols=2)
+        reduced_arr = as_feature_matrix(reduced_embedding, "reduced_embedding", exact_cols=2)
+        if original_arr.shape[0] != reduced_arr.shape[0]:
             raise ValueError(
                 "Both embeddings must have the same number of samples "
-                f"({orig_arr.shape[0]} vs {red_arr.shape[0]})."
+                f"({original_arr.shape[0]} vs {reduced_arr.shape[0]})."
             )
-        labels_arr = _validate_labels(labels, orig_arr.shape[0])
+        labels_arr = as_label_vector(labels, "labels", n_samples=original_arr.shape[0])
         out_path = _validate_save_path(save_path)
 
-        unique_labels = _unique_labels_ordered(labels_arr)
-        color_map = _cluster_color_map(unique_labels)
+        unique_labels = unique_labels_ordered(labels_arr)
+        color_map = cluster_color_map(unique_labels)
 
-        fig = Figure(figsize=(14, 6))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((14, 6), out_path, dpi=self.dpi, bbox_inches="tight") as fig:
             axes = fig.subplots(1, 2)
             for ax, embedding, panel_title in zip(
-                axes, (orig_arr, red_arr), (original_title, reduced_title)
+                axes, (original_arr, reduced_arr), (original_title, reduced_title)
             ):
-                _scatter_labeled(ax, embedding, labels_arr, unique_labels, color_map)
+                scatter_labeled(ax, embedding, labels_arr, unique_labels, color_map)
                 ax.set_title(panel_title)
                 ax.set_xlabel("Component 1")
                 ax.set_ylabel("Component 2")
                 ax.grid(True, alpha=0.3)
 
             handles, legend_labels = axes[0].get_legend_handles_labels()
-            ncol = min(max(len(unique_labels), 1), 6)
             fig.legend(
                 handles,
                 legend_labels,
                 loc="upper center",
                 bbox_to_anchor=(0.5, 0.02),
-                ncol=ncol,
+                ncol=min(max(len(unique_labels), 1), 6),
                 frameon=True,
             )
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=300, bbox_inches="tight")
-        finally:
-            fig.clear()
         return out_path
 
     def plot_confusion_matrix(
@@ -465,9 +376,7 @@ class ClusteringVisualizer:
             raise ValueError("matrix must be non-empty with non-negative counts.")
 
         width = min(4 + 0.6 * counts.shape[1], 18)
-        fig = Figure(figsize=(width, 2.5 + 0.5 * counts.shape[0]))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((width, 2.5 + 0.5 * counts.shape[0]), out_path, dpi=self.dpi) as fig:
             ax = fig.subplots()
             image = ax.imshow(counts, cmap="Blues", aspect="auto")
             fig.colorbar(image, ax=ax, label="Samples")
@@ -483,10 +392,6 @@ class ClusteringVisualizer:
                         j, i, f"{int(value)}", ha="center", va="center", fontsize=8,
                         color="white" if value > threshold else "black",
                     )
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=200)
-        finally:
-            fig.clear()
         return out_path
 
     def plot_curves(
@@ -498,41 +403,55 @@ class ClusteringVisualizer:
         save_path: str | Path,
         title: str,
         std: dict[str, npt.ArrayLike] | None = None,
+        ylim: tuple[float, float] | None = None,
     ) -> Path:
         """Line plot of one or more curves over the same x values (e.g. elbow, k-distance, variance).
 
-        ``std`` optionally gives a +/- band per curve (mean +/- std over seeds).
+        Curve values may contain NaN (gaps). ``std`` optionally gives a +/- band
+        per curve (mean +/- std over seeds); ``ylim`` fixes the y-axis range so
+        figures of different data sets share a scale.
         """
         out_path = _validate_save_path(save_path)
-        x = np.asarray(x_values, dtype=np.float64)
-        if x.ndim != 1 or x.size == 0:
-            raise ValueError("x_values must be a non-empty 1-D array.")
+        x = as_1d_float_array(x_values, "x_values")
+        if ylim is not None:
+            ylim_values = as_1d_float_array(ylim, "ylim")
+            if ylim_values.size != 2:
+                raise ValueError(f"ylim must have 2 values (bottom, top), got {ylim_values.size}.")
+            ylim = (float(ylim_values[0]), float(ylim_values[1]))
         if not curves:
             raise ValueError("curves cannot be empty.")
+        check_non_empty_str("x_label", x_label)
+        check_non_empty_str("y_label", y_label)
+        series: dict[str, npt.NDArray[np.float64]] = {}
+        bands: dict[str, npt.NDArray[np.float64]] = {}
+        for name, values in curves.items():
+            y = as_1d_float_array(values, f"curve {name!r}", allow_nan=True)
+            if y.shape != x.shape:
+                raise ValueError(f"Curve {name!r} has shape {y.shape}, expected {x.shape}.")
+            series[name] = y
+            if std is not None and name in std:
+                std_values = as_1d_float_array(std[name], f"std of {name!r}", allow_nan=True)
+                if std_values.shape != x.shape:
+                    raise ValueError(f"std of {name!r} has shape {std_values.shape}, expected {x.shape}.")
+                bands[name] = std_values
 
-        fig = Figure(figsize=(8, 5))
-        FigureCanvasAgg(fig)
-        try:
+        with _figure_canvas((8, 5), out_path, dpi=self.dpi) as fig:
             ax = fig.subplots()
-            for name, values in curves.items():
-                y = np.asarray(values, dtype=np.float64)
-                if y.shape != x.shape:
-                    raise ValueError(f"Curve {name!r} has shape {y.shape}, expected {x.shape}.")
-                marker = "o" if x.size <= 30 else None
+            marker = "o" if x.size <= 30 else None
+            for name, y in series.items():
                 (line,) = ax.plot(x, y, marker=marker, linewidth=2, markersize=5, label=name)
-                if std is not None and name in std:
-                    s = np.asarray(std[name], dtype=np.float64)
-                    ax.fill_between(x, y - s, y + s, color=line.get_color(), alpha=0.2)
+                if name in bands:
+                    ax.fill_between(
+                        x, y - bands[name], y + bands[name], color=line.get_color(), alpha=0.2
+                    )
             if x.size <= 30 and np.allclose(x, np.round(x)):
                 ax.set_xticks(x)
-            ax.set_xlabel(_validate_non_empty_str(x_label, "x_label"))
-            ax.set_ylabel(_validate_non_empty_str(y_label, "y_label"))
+            if ylim is not None:
+                ax.set_ylim(*ylim)
+            ax.set_xlabel(x_label)
+            ax.set_ylabel(y_label)
             ax.set_title(title)
             ax.grid(True, alpha=0.3)
-            if len(curves) > 1:
+            if len(series) > 1:
                 ax.legend()
-            fig.tight_layout()
-            fig.savefig(out_path, dpi=200)
-        finally:
-            fig.clear()
         return out_path

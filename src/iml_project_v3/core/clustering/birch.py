@@ -59,8 +59,6 @@ Journal of Machine Learning Research, 12, 2825-2830.
 
 from __future__ import annotations
 
-import time
-import warnings
 from typing import Any
 
 import numpy as np
@@ -68,14 +66,17 @@ import numpy.typing as npt
 import sklearn
 from sklearn.cluster import Birch
 
-from iml_project_v3.core.clustering.base import BaseClusterer, summarize_labels
-from iml_project_v3.utils.contracts import ClusterResult
+from iml_project_v3.core.clustering.base import BaseClusterer
+from iml_project_v3.utils.labels import summarize_labels
+from iml_project_v3.utils.timing import timed_with_warnings
 from iml_project_v3.utils.validation import (
     as_feature_matrix,
     check_bool,
     check_float,
     check_int,
 )
+
+__all__ = ["BIRCHClusterer"]
 
 
 class BIRCHClusterer(BaseClusterer):
@@ -120,11 +121,7 @@ class BIRCHClusterer(BaseClusterer):
         self._reset_fit_state()
         X_valid = as_feature_matrix(X)
         n_samples, n_features = X_valid.shape
-
-        if self.n_clusters is not None and self.n_clusters > n_samples:
-            raise ValueError(
-                f"n_clusters={self.n_clusters} is greater than n_samples={n_samples}."
-            )
+        self._validate_cluster_count(self.n_clusters, n_samples)
 
         # With n_clusters=1 every point is in cluster 0: skip sklearn's global step,
         # which crashes when the CF-tree has a single subcluster.
@@ -136,9 +133,7 @@ class BIRCHClusterer(BaseClusterer):
             compute_labels=self.compute_labels and not single_cluster,
         )
         labels_source = "fit" if self.compute_labels else "predict"
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            start = time.perf_counter()
+        with timed_with_warnings() as timed:
             model.fit(X_valid)
             if single_cluster:
                 raw_labels = np.zeros(n_samples, dtype=np.int64)
@@ -146,44 +141,33 @@ class BIRCHClusterer(BaseClusterer):
                 raw_labels = model.labels_
             else:
                 raw_labels = model.predict(X_valid)
-            elapsed = time.perf_counter() - start
 
         labels = np.asarray(raw_labels, dtype=np.int64)
         if labels.shape != (n_samples,):
             raise RuntimeError(
                 f"BIRCH returned labels of shape {labels.shape}; expected ({n_samples},)."
             )
-
         if labels.min() < 0:
             raise RuntimeError("BIRCH returned negative labels; BIRCH has no noise label.")
         summary = summarize_labels(labels)
         subcluster_centers = np.asarray(model.subcluster_centers_, dtype=np.float64)
 
-        metadata: dict[str, Any] = {
-            "parameters": self.get_params(),
-            "backend": f"sklearn.cluster.Birch (scikit-learn {sklearn.__version__})",
-            "requested_n_clusters": self.n_clusters,
-            "n_subclusters": int(subcluster_centers.shape[0]),
-            "fewer_clusters_than_requested": (
-                self.n_clusters is not None and summary.n_clusters < self.n_clusters
-            ),
-            "labels_source": labels_source,
-            "n_samples": int(n_samples),
-            "n_features": int(n_features),
-            "cluster_sizes": summary.cluster_sizes,
-            "warnings": [str(w.message) for w in caught],
-        }
-
-        self.labels_ = labels
         self.subcluster_centers_ = subcluster_centers
-        self._result = ClusterResult(
-            algorithm="BIRCH",
-            labels=labels.copy(),
-            memberships=None,
-            n_clusters=summary.n_clusters,
-            n_noise=0,
-            execution_time=float(elapsed),
-            metadata=metadata,
+        self._build_result(
+            "BIRCH",
+            labels,
+            n_features=n_features,
+            backend=f"sklearn.cluster.Birch (scikit-learn {sklearn.__version__})",
+            execution_time=timed.elapsed,
+            warnings=timed.warnings,
+            summary=summary,
+            metadata={
+                "requested_n_clusters": self.n_clusters,
+                "n_subclusters": int(subcluster_centers.shape[0]),
+                "fewer_clusters_than_requested": (
+                    self.n_clusters is not None and summary.n_clusters < self.n_clusters
+                ),
+                "labels_source": labels_source,
+            },
         )
         return self
-

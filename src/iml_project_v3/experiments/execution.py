@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+import pandas as pd
 
 from iml_project_v3.core.clustering.registry import (
     DISPLAY_NAMES,
@@ -20,7 +21,50 @@ from iml_project_v3.experiments.evaluation import ClusteringEvaluator
 from iml_project_v3.utils.contracts import ClusterResult, EvaluationResult
 from iml_project_v3.utils.preprocessing import PreparedDataset
 
+__all__ = [
+    "DEFAULT_SEEDS",
+    "config_id",
+    "config_params",
+    "fit_configuration",
+    "fit_matrix",
+    "normalize_error_column",
+    "prepare_algorithm_params",
+    "resolve_algorithm_seeds",
+    "run_algorithm",
+    "run_single",
+    "successful_runs",
+]
+
 DEFAULT_SEEDS: tuple[int, ...] = tuple(range(10))
+
+
+def resolve_algorithm_seeds(algorithm: str, seeds: Sequence[int]) -> list[int | None]:
+    """The seeds to run ``algorithm`` with: ``seeds`` if it is seeded, else one unseeded run."""
+    return list(seeds) if algorithm in SEEDED_ALGORITHMS else [None]
+
+
+def prepare_algorithm_params(
+    algorithm: str, dataset: PreparedDataset, params: dict[str, Any]
+) -> dict[str, Any]:
+    """A copy of ``params`` completed for ``dataset`` (the categorical columns of mixed-data algorithms)."""
+    prepared = dict(params)
+    if get_spec(algorithm).uses_mixed_data:
+        prepared.setdefault("categorical_features", list(dataset.categorical_indices))
+    return prepared
+
+
+def normalize_error_column(runs: pd.DataFrame) -> pd.DataFrame:
+    """``runs`` with an ``error`` column of strings (``""`` for successful runs)."""
+    runs = runs.copy()
+    runs["error"] = runs["error"].fillna("").astype(str) if "error" in runs else ""
+    return runs
+
+
+def successful_runs(runs: pd.DataFrame) -> pd.DataFrame:
+    """The rows of ``runs`` without an error (all rows when there is no ``error`` column)."""
+    if "error" not in runs:
+        return runs
+    return runs[runs["error"].fillna("") == ""]
 
 
 def fit_matrix(algorithm: str, dataset: PreparedDataset) -> npt.NDArray[np.float64]:
@@ -87,7 +131,7 @@ def run_algorithm(
 ) -> list[dict[str, Any]]:
     """Run every configuration of ``grid`` (and every seed for seeded algorithms)."""
     evaluator = evaluator or ClusteringEvaluator()
-    run_seeds: Sequence[int | None] = seeds if algorithm in SEEDED_ALGORITHMS else [None]
+    run_seeds = resolve_algorithm_seeds(algorithm, seeds)
     rows: list[dict[str, Any]] = []
     start = time.perf_counter()
     for config in grid:

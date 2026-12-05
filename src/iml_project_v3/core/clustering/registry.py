@@ -13,6 +13,16 @@ from iml_project_v3.core.clustering.kmeans import KMeansClusterer
 from iml_project_v3.core.clustering.kmeans_plus_plus import KMeansPlusPlusClusterer
 from iml_project_v3.core.clustering.kprototypes import KPrototypesClusterer
 
+__all__ = [
+    "ALGORITHMS",
+    "ALGORITHM_SPECS",
+    "DISPLAY_NAMES",
+    "SEEDED_ALGORITHMS",
+    "AlgorithmSpec",
+    "build_clusterer",
+    "get_spec",
+]
+
 
 @dataclass(frozen=True)
 class AlgorithmSpec:
@@ -30,6 +40,11 @@ class AlgorithmSpec:
     seeded: bool
     uses_mixed_data: bool = False
     reported_metadata: tuple[str, ...] = ()
+
+    @property
+    def file_slug(self) -> str:
+        """``key`` usable in file names (``kmeans++`` -> ``kmeanspp``)."""
+        return self.key.replace("+", "p")
 
 
 ALGORITHM_SPECS: dict[str, AlgorithmSpec] = {
@@ -67,6 +82,7 @@ DISPLAY_NAMES: dict[str, str] = {k: s.display_name for k, s in ALGORITHM_SPECS.i
 
 
 def get_spec(algorithm: str) -> AlgorithmSpec:
+    """The ``AlgorithmSpec`` of ``algorithm``; ``ValueError`` for an unknown key."""
     if algorithm not in ALGORITHM_SPECS:
         raise ValueError(f"Unknown algorithm {algorithm!r}; choose from {ALGORITHMS}.")
     return ALGORITHM_SPECS[algorithm]

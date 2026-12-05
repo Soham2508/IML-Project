@@ -40,12 +40,23 @@ class IsomapEmbedderTests(unittest.TestCase):
         embedder.fit_transform(X)
         self.assertTrue(any("connected" in w for w in embedder.warnings_))
 
+    def test_fit_params_repr_and_initial_state(self) -> None:
+        X, _ = _spiral(60)
+        embedder = IsomapEmbedder(n_neighbors=8)
+        self.assertIsNone(embedder.embedding_)
+        self.assertIsNone(embedder.warnings_)
+        self.assertIs(embedder.fit(X), embedder)
+        self.assertEqual(embedder.embedding_.shape, (60, 2))
+        self.assertEqual(repr(embedder), "IsomapEmbedder(n_components=2, n_neighbors=8, metric='euclidean')")
+
     def test_validation(self) -> None:
         for kwargs, error in [
             ({"n_components": 0}, ValueError),
             ({"n_neighbors": 0}, ValueError),
             ({"n_neighbors": 2.5}, TypeError),
             ({"n_components": True}, TypeError),
+            ({"metric": ""}, ValueError),
+            ({"metric": None}, TypeError),
         ]:
             with self.subTest(kwargs=kwargs), self.assertRaises(error):
                 IsomapEmbedder(**kwargs)

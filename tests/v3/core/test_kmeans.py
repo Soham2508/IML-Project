@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import ast
 import inspect
 import unittest
 from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 
 from iml_project_v3.core.clustering import kmeans as kmeans_module
+from iml_project_v3.core.clustering import kmeans_plus_plus as kpp_module
 from iml_project_v3.core.clustering.kmeans import (
     KMeansClusterer,
     elbow_curve,
@@ -16,6 +15,7 @@ from iml_project_v3.core.clustering.kmeans import (
     squared_euclidean,
 )
 from iml_project_v3.utils.contracts import ClusterResult
+from tests.v3.fixtures import imported_modules, imported_top_level_modules
 
 CENTERS = np.array([[0.0, 0.0], [10.0, 10.0], [-10.0, 10.0]])
 
@@ -333,19 +333,45 @@ class KMeansClustererTests(unittest.TestCase):
         )
         self.assertTrue(repr(KMeansClusterer()).startswith("KMeansClusterer(n_clusters=3"))
 
+    def test_module_does_not_use_numpy_distance_helpers(self) -> None:
+        for module in (kmeans_module, kpp_module):
+            self.assertNotIn("iml_project_v3.utils.distances", imported_modules(module))
+
     def test_module_imports_no_third_party_library_except_numpy(self) -> None:
-        tree = ast.parse(Path(inspect.getfile(kmeans_module)).read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
+        imported = imported_top_level_modules(kmeans_module)
         allowed = {
             "__future__", "copy", "math", "random", "statistics", "time",
             "collections", "dataclasses", "typing", "numpy", "iml_project_v3",
         }
         self.assertLessEqual(imported, allowed)
+
+
+class AssignmentTests(unittest.TestCase):
+    """The inlined assignment loops against a plain reference (ties: lowest index)."""
+
+    @staticmethod
+    def _reference(points, centroids, distance):
+        labels, distances = [], []
+        for point in points:
+            values = [distance(point, c) for c in centroids]
+            best = min(range(len(values)), key=lambda k: (values[k], k))
+            labels.append(best)
+            distances.append(values[best])
+        return labels, distances
+
+    def test_matches_reference_with_ties_and_any_start(self) -> None:
+        rng = np.random.default_rng(0)
+        # Integer grid: many exact distance ties between centroids.
+        points = rng.integers(0, 4, size=(300, 3)).astype(float).tolist()
+        for distance, assign in ((squared_euclidean, kmeans_module._assign_sqeuclidean),
+                                 (manhattan, kmeans_module._assign_manhattan)):
+            for k in (1, 2, 5):
+                centroids = rng.integers(0, 4, size=(k, 3)).astype(float).tolist()
+                expected = self._reference(points, centroids, distance)
+                previous = rng.integers(0, k, size=len(points)).tolist()
+                with self.subTest(distance=distance.__name__, k=k):
+                    self.assertEqual(assign(points, centroids, None), expected)
+                    self.assertEqual(assign(points, centroids, previous), expected)
 
 
 class ElbowCurveTests(unittest.TestCase):

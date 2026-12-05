@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+__all__ = ["get_next_experiment_dir"]
+
 _EXPERIMENT_DIR = re.compile(r"^experiment_results_(\d+)$")
 
 

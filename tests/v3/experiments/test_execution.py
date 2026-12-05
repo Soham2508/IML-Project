@@ -3,13 +3,19 @@ from __future__ import annotations
 import json
 import unittest
 
+import pandas as pd
+
 from iml_project_v3.experiments.execution import (
     config_id,
     config_params,
     fit_configuration,
     fit_matrix,
+    normalize_error_column,
+    prepare_algorithm_params,
+    resolve_algorithm_seeds,
     run_algorithm,
     run_single,
+    successful_runs,
 )
 from tests.v3.fixtures import ToyDatasetTestCase
 
@@ -57,6 +63,28 @@ class ExecutionTests(ToyDatasetTestCase):
         deterministic = run_algorithm(self.dataset, "birch", [{"threshold": 0.1, "n_clusters": 3}], seeds=[0, 1, 2])
         self.assertEqual(len(deterministic), 1)
         self.assertIsNone(deterministic[0]["seed"])
+
+    def test_prepare_algorithm_params(self) -> None:
+        params = {"n_clusters": 3}
+        prepared = prepare_algorithm_params("kprototypes", self.dataset, params)
+        self.assertEqual(prepared["categorical_features"], self.dataset.categorical_indices)
+        self.assertEqual(params, {"n_clusters": 3})  # input untouched
+        explicit = prepare_algorithm_params("kprototypes", self.dataset, {"categorical_features": []})
+        self.assertEqual(explicit["categorical_features"], [])
+        self.assertEqual(prepare_algorithm_params("kmeans", self.dataset, params), params)
+
+    def test_resolve_algorithm_seeds(self) -> None:
+        self.assertEqual(resolve_algorithm_seeds("kmeans", (0, 1)), [0, 1])
+        self.assertEqual(resolve_algorithm_seeds("dbscan", (0, 1)), [None])
+
+    def test_error_column_helpers(self) -> None:
+        runs = pd.DataFrame({"x": [1, 2, 3], "error": ["", None, "boom"]})
+        normalized = normalize_error_column(runs)
+        self.assertEqual(normalized["error"].tolist(), ["", "", "boom"])
+        self.assertEqual(successful_runs(runs)["x"].tolist(), [1, 2])
+        no_column = pd.DataFrame({"x": [1]})
+        self.assertEqual(normalize_error_column(no_column)["error"].tolist(), [""])
+        self.assertEqual(len(successful_runs(no_column)), 1)
 
     def test_invalid_config_is_recorded_not_raised(self) -> None:
         rows = run_algorithm(self.dataset, "kmeans", [{"n_clusters": 1000}], seeds=[0])

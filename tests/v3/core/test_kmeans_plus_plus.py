@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import ast
 import inspect
 import random
 import unittest
 from itertools import pairwise
-from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
@@ -23,6 +21,7 @@ from iml_project_v3.core.clustering.kmeans_plus_plus import (
     kmeanspp_seeder,
 )
 from iml_project_v3.utils.contracts import ClusterResult
+from tests.v3.fixtures import imported_top_level_modules
 
 CENTERS = np.array([[0.0, 0.0], [10.0, 10.0], [-10.0, 10.0]])
 
@@ -225,13 +224,7 @@ class KMeansPlusPlusClustererTests(unittest.TestCase):
             KMeansClusterer(init="k-means++")
 
     def test_module_imports_no_third_party_library_except_numpy(self) -> None:
-        tree = ast.parse(Path(inspect.getfile(kpp_module)).read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
+        imported = imported_top_level_modules(kpp_module)
         allowed = {
             "__future__", "math", "random", "collections", "typing", "numpy", "iml_project_v3",
         }
