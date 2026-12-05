@@ -95,7 +95,7 @@ def eligible(k, noise, cap=0.30):
 
 def stage_dbscan_params() -> None:
     """eps/min_samples vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity."""
-    fig, axes = plt.subplots(3, 3, figsize=(10.5, 8.6))
+    fig, axes = plt.subplots(3, 3, figsize=(10.5, 7.4))
     best_rows, cap_rows = [], []
     for r, ds in enumerate(DATASETS):
         a = sweep(ds)
@@ -253,7 +253,7 @@ def stage_distance_contrast() -> None:
 
 
 def stage_birch_params() -> None:
-    fig, axes = plt.subplots(1, 4, figsize=(12.5, 3.3),
+    fig, axes = plt.subplots(1, 4, figsize=(12.5, 2.9),
                              gridspec_kw={"width_ratios": [1, 1, 1, 0.9]})
     bf_rows = []
     for i, ds in enumerate(DATASETS):
@@ -327,7 +327,7 @@ def stage_birch_order(n_perm: int = 10) -> None:
 
 
 def stage_kmeans_k() -> None:
-    fig, axes = plt.subplots(2, 3, figsize=(10.5, 5.4), sharex=True)
+    fig, axes = plt.subplots(2, 3, figsize=(10.5, 4.7), sharex=True)
     for i, ds in enumerate(DATASETS):
         k = sweep(ds)
         k = k[(k.algorithm == "kmeans") & (k.param_metric == "sqeuclidean")].sort_values(
@@ -417,7 +417,7 @@ def stage_fcm_m() -> None:
                                          "converged", "n_iter"]].mean().round(3).to_string())
     print(agg.groupby(["dataset", "init"])[["silhouette", "n_iter", "converged"]].mean().round(3).to_string())
 
-    fig, axes = plt.subplots(3, 3, figsize=(10.5, 8.0), sharex=True)
+    fig, axes = plt.subplots(3, 3, figsize=(10.5, 7.0), sharex=True)
     for i, ds in enumerate(DATASETS):
         g = rc[rc.dataset == ds]
         for j, m in enumerate(sorted(g.m.unique())):
@@ -435,6 +435,25 @@ def stage_fcm_m() -> None:
     axes[0, 2].legend(ncol=2)
     fig.tight_layout()
     savefig(fig, "fcm_m_study")
+
+
+def stage_fcm_m_agreement() -> None:
+    """Agreement (ARI) of the crisp FCM partition at each m with the m=1.5 partition, per seed."""
+    picks = {"cmc": 3, "grid": 3, "heart-statlog": 2}
+    rows = []
+    for ds, C in picks.items():
+        D = data(ds)
+        for s in SEEDS:
+            def labels(m):
+                return FuzzyCMeansClusterer(n_clusters=C, m=m, init="random_centers", max_iter=MAX_ITER,
+                                            random_state=s).fit(D.X).get_result().labels
+            ref = labels(1.5)
+            for m in (1.1, 1.25, 1.5, 2.0, 2.5, 3.0):
+                rows.append({"dataset": ds, "C": C, "seed": s, "m": m,
+                             "ari_vs_m1_5": adjusted_rand_score(ref, labels(m))})
+    df = save(pd.DataFrame(rows), "fcm_m_agreement_raw")
+    summ = df.groupby(["dataset", "C", "m"]).ari_vs_m1_5.agg(["mean", "min"]).reset_index()
+    print(save(summ, "fcm_m_agreement").round(4).to_string())
 
 
 def stage_fcm_stop() -> None:
@@ -543,8 +562,16 @@ def stage_scaling() -> None:
                        if g.time_per_iter_ms.notna().all() else np.nan})
     print(save(pd.DataFrame(slopes), "scaling_slopes").round(2).to_string())
     print(agg[agg.vary != "n"].round(3).to_string())
+    _plot_scaling(agg)
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.2))
+
+def stage_scaling_plot() -> None:
+    """Redraw the scaling figure from scaling.csv without re-timing."""
+    _plot_scaling(pd.read_csv(OUT / "scaling.csv"))
+
+
+def _plot_scaling(agg: pd.DataFrame) -> None:
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.8))
     g = agg[(agg.vary == "n") & (agg.dataset == "cmc")]
     for i, alg in enumerate(["DBSCAN", "BIRCH", "K-Means", "FCM"]):
         h = g[g.algorithm == alg]
@@ -572,8 +599,8 @@ STAGES = {
     "dbscan_timing": stage_dbscan_timing, "dbscan_structure": stage_dbscan_structure,
     "distance_contrast": stage_distance_contrast, "birch_params": stage_birch_params,
     "birch_order": stage_birch_order, "kmeans_k": stage_kmeans_k, "kmeans_metric": stage_kmeans_metric,
-    "fcm_m": stage_fcm_m, "fcm_stop": stage_fcm_stop, "fcm_final": stage_fcm_final,
-    "scaling": stage_scaling,
+    "fcm_m": stage_fcm_m, "fcm_m_agreement": stage_fcm_m_agreement, "fcm_stop": stage_fcm_stop, "fcm_final": stage_fcm_final,
+    "scaling": stage_scaling, "scaling_plot": stage_scaling_plot,
 }
 
 
