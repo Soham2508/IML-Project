@@ -3,14 +3,14 @@
 \section{Introduction, Datasets, and Preprocessing}
 \label{sec:intro}
 
-Unsupervised clustering aims to uncover meaningful structure directly from data without relying on ground-truth labels. Because density-based, hierarchical, centroid-based, mixed-type, and fuzzy algorithms each optimize a distinct geometric objective, no single method succeeds everywhere. In this work, we evaluate six clustering algorithms---\alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{Fuzzy C-Means} (\alg{FCM})---alongside linear Principal Component Analysis (\alg{PCA}) and nonlinear \alg{Isomap} across three benchmark datasets. We also benchmark our from-scratch covariance \alg{PCA} against three scikit-learn variants to assess numerical fidelity, nonlinear structure, and runtime trade-offs.
+Unsupervised clustering aims to uncover meaningful structure directly from data without relying on ground-truth labels. Because density-based, hierarchical, centroid-based, mixed-type, and fuzzy algorithms each optimize a distinct geometric objective, no single method succeeds everywhere. In this work, we evaluate six clustering algorithms; \alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{Fuzzy C-Means} (\alg{FCM}); alongside linear Principal Component Analysis (\alg{PCA}) and nonlinear \alg{Isomap} across three benchmark datasets. We also benchmark our from-scratch covariance \alg{PCA} against three scikit-learn variants to assess numerical fidelity, nonlinear structure, and runtime trade-offs.
 
 Throughout every experiment, class labels are removed upon loading and are never used for preprocessing, clustering, hyperparameter tuning, or dimensionality reduction. They serve strictly for post-hoc external validation (Adjusted Rand Index, Purity, F-measure, and confusion matrices) and for visual inspection. The report proceeds in four clear stages: per-dataset clustering results (Section~\ref{sec:per_dataset}), cross-dataset interaction and scalability synthesis (Section~\ref{sec:synthesis}), dimensionality reduction and visualization (Section~\ref{sec:dimred}), and overall conclusions alongside limitations (Section~\ref{sec:conclusions}).
 
 \subsection{Dataset Selection and Domain Coverage}
 \label{sec:datasets}
 
-We selected three complementary datasets from the UCI and GALE benchmark suites to span distinct sample sizes, dimensionalities, and attribute mixes: Contraceptive Method Choice (\code{cmc})~\citep{lim2000cmc,uci_repository}, \code{TAO-Grid}~\citep{llora2001gale}, and \code{Heart-Statlog}~\citep{detrano1989heart,michie1994statlog,uci_repository}. Table~\ref{tab:datasets} summarizes their structure.
+We selected three different datasets from the UCI and GALE benchmark suites to span distinct sample sizes, dimensionalities, and attribute mixes: Contraceptive Method Choice (\code{cmc})~\citep{lim2000cmc,uci_repository}, \code{TAO-Grid}~\citep{llora2001gale}, and \code{Heart-Statlog}~\citep{detrano1989heart,michie1994statlog,uci_repository}. Table~\ref{tab:datasets} summarizes their structure.
 
 \begin{table}[htbp]
   \centering
