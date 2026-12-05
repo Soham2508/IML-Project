@@ -6,6 +6,7 @@ Commands (run from the project root; all paths are relative to it):
     python main_v3.py pca       # PCA (own) + Isomap analysis and clustering on reduced data
     python main_v3.py all       # cluster, then pca using the best configurations found
     python main_v3.py single --dataset cmc --algorithm kmeans --param n_clusters=3 --param random_state=0
+    python main_v3.py followup --sweep-dir results/experiment_results_3   # follow-up study of a sweep
 
 See README.md for every option and where to change the parameter grids.
 """
@@ -27,6 +28,8 @@ from iml_project_v3.experiments.dimensionality import (
     ELIGIBLE_ALGORITHMS,
     run_dimensionality_analysis,
 )
+from iml_project_v3.experiments.followup import STAGES as FOLLOWUP_STAGES
+from iml_project_v3.experiments.followup import run_followup
 from iml_project_v3.experiments.runner import (
     load_best_configurations,
     run_clustering_experiments,
@@ -113,6 +116,15 @@ def build_parser() -> argparse.ArgumentParser:
     single.add_argument("--algorithm", required=True, choices=ALGORITHMS)
     single.add_argument("--param", action="append", type=_parse_param, default=[],
                         help="constructor parameter, repeatable, e.g. --param eps=0.3 --param metric=cosine")
+
+    followup = subparsers.add_parser(
+        "followup", help="follow-up study of DBSCAN, BIRCH, K-Means and FCM on a finished sweep")
+    followup.add_argument("--sweep-dir", required=True,
+                          help="folder of a finished 'cluster' run, e.g. results/experiment_results_3; "
+                               "outputs go to <sweep-dir>/followup/")
+    followup.add_argument("--data-root", default="data", help="folder with the data sets (default: data)")
+    followup.add_argument("--stages", nargs="+", choices=list(FOLLOWUP_STAGES), default=None,
+                          help="subset of stages to run (default: all)")
     return parser
 
 
@@ -163,9 +175,14 @@ def run_one(args: argparse.Namespace) -> None:
     )
 
 
+def run_followup_command(args: argparse.Namespace) -> None:
+    out = run_followup(args.sweep_dir, data_root=args.data_root, stages=args.stages)
+    print(f"Follow-up outputs: {out}")
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    if args.output_dir == "results":
+    if getattr(args, "output_dir", None) == "results":
         args.output_dir = str(get_next_experiment_dir("results"))
         print(f"Output folder: {args.output_dir}")
     commands = {
@@ -173,6 +190,7 @@ def main(argv: list[str] | None = None) -> None:
         "pca": (run_pca,),
         "all": (run_cluster, run_pca),
         "single": (run_one,),
+        "followup": (run_followup_command,),
     }
     for command in commands[args.command]:
         command(args)
