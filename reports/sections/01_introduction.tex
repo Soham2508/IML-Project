@@ -1,24 +1,25 @@
 \section{Introduction, Datasets, and Preprocessing}
 \label{sec:intro}
 
-Clustering looks for group structure in data without using class labels. Each family of algorithms assumes a different geometry (density connectivity, hierarchical summaries, convex centroids, mixed-type prototypes, or soft memberships), so no single method is best on every dataset. This report compares six clustering algorithms (\alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{Fuzzy C-Means}) and two dimensionality-reduction methods, linear \alg{PCA} and nonlinear \alg{Isomap}, on three UCI datasets~\citep{uci_repository}.
+Unsupervised clustering aims to uncover meaningful structure directly from data without relying on ground-truth labels. Because density-based, hierarchical, centroid-based, mixed-type, and fuzzy algorithms each optimize a distinct geometric objective, no single method succeeds everywhere. In this work, we evaluate six clustering algorithms---\alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{Fuzzy C-Means} (\alg{FCM})---alongside linear Principal Component Analysis (\alg{PCA}) and nonlinear \alg{Isomap} across three benchmark datasets. We also benchmark our from-scratch covariance \alg{PCA} against three scikit-learn variants to assess numerical fidelity, nonlinear structure, and runtime trade-offs.
 
-The class attribute is separated when each dataset is loaded and is \emph{never} used for clustering, hyperparameter selection, or dimensionality reduction. It serves only for post-hoc external validation (Adjusted Rand Index, Purity, F-measure, and confusion matrices) and for coloring plots by class.
+Throughout every experiment, class labels are removed upon loading and are never used for preprocessing, clustering, hyperparameter tuning, or dimensionality reduction. They serve strictly for post-hoc external validation (Adjusted Rand Index, Purity, F-measure, and confusion matrices) and for visual inspection. The report proceeds in four clear stages: per-dataset clustering results (Section~\ref{sec:per_dataset}), cross-dataset interaction and scalability synthesis (Section~\ref{sec:synthesis}), dimensionality reduction and visualization (Section~\ref{sec:dimred}), and overall conclusions alongside limitations (Section~\ref{sec:conclusions}).
 
-\subsection{Dataset Selection and Justification}
+\subsection{Dataset Selection and Domain Coverage}
 \label{sec:datasets}
 
-We study three complementary UCI datasets, chosen to vary sample size, dimensionality, and attribute types: Contraceptive Method Choice (\code{cmc}), \code{TAO-Grid} (\code{grid}), and \code{Heart-Statlog}. Table~\ref{tab:datasets} summarizes them.
+We selected three complementary datasets from the UCI and GALE benchmark suites to span distinct sample sizes, dimensionalities, and attribute mixes: Contraceptive Method Choice (\code{cmc})~\citep{lim2000cmc,uci_repository}, \code{TAO-Grid}~\citep{llora2001gale}, and \code{Heart-Statlog}~\citep{detrano1989heart,michie1994statlog,uci_repository}. Table~\ref{tab:datasets} summarizes their structure.
 
 \begin{table}[htbp]
   \centering
-  \caption{The three datasets after loading and feature-type inference. ``ARFF Types'' are the raw header declarations; ``Inferred Roles'' are the types assigned by our inference rules and domain overrides. No dataset has missing values.}
+  \caption{Summary of the three benchmark datasets after loading and feature-type inference. ``ARFF Types'' reflects raw header declarations, whereas ``Inferred Roles'' reflects domain overrides and automatic type detection. None of the datasets contain missing values.}
   \label{tab:datasets}
-  \setlength{\tabcolsep}{3.5pt}
+  \small
+  \setlength{\tabcolsep}{4pt}
   \resizebox{\linewidth}{!}{%
-  \begin{tabular}{@{}lcccccccc@{}}
+  \begin{tabular}{@{}l r r l l r r c l@{}}
     \toprule
-    \textbf{Dataset} & \textbf{Rows} & \textbf{Attrs} & \textbf{ARFF Types} & \textbf{Inferred Roles} & \textbf{Cols ($\mathbf{X}$)} & \textbf{Classes} & \textbf{Maj.\ / Min.\ (\%)} & \textbf{Domain Type} \\
+    \textbf{Dataset} & \textbf{Rows} & \textbf{Attrs} & \textbf{ARFF Types} & \textbf{Inferred Roles} & \textbf{Cols} & \textbf{Classes} & \textbf{Maj.\ / Min.\ (\%)} & \textbf{Profile} \\
     \midrule
     \code{cmc}           & 1{,}473 &  9 & 2 Num, 7 Nom  & 2 Num, 7 Cat (3 ord, 3 bin) & 12 & 3 & 42.70 / 22.61 & Mixed (Medium) \\
     \code{TAO-Grid}      & 1{,}888 &  2 & 2 Num, 0 Nom  & 2 Num, 0 Cat                &  2 & 2 & 50.00 / 50.00 & Numeric (Medium) \\
@@ -28,24 +29,22 @@ We study three complementary UCI datasets, chosen to vary sample size, dimension
   }
 \end{table}
 
-\code{cmc} ($n=1{,}473$) and \code{TAO-Grid} ($n=1{,}888$) both exceed $1{,}000$ observations, enough for stable scalability and sensitivity analysis, while \code{Heart-Statlog} ($n=270$) tests a small-sample, higher-dimensional clinical setting. \code{TAO-Grid} is purely numerical (2D coordinates on a regular lattice, two balanced classes), whereas \code{cmc} and \code{Heart-Statlog} are \emph{mixed-type}, combining continuous measurements with binary, ordinal, and nominal attributes.
+The two medium-sized datasets (\code{cmc} and \code{TAO-Grid}, with 1{,}473 and 1{,}888 observations) support stable scaling and sensitivity analyses, while \code{Heart-Statlog} (270 patients) tests a small-sample, higher-dimensional clinical setting. \code{TAO-Grid} is purely numerical, forming a uniform two-dimensional Yin--Yang lattice with two balanced classes. By contrast, \code{cmc} and \code{Heart-Statlog} are mixed-type problems combining continuous measurements with binary, ordinal, and nominal indicators.
 
-\code{Heart-Statlog}'s ARFF header declares all 13 attributes as \code{REAL}, so catalog tables list no nominal attributes, but seven of them are categorical codes: \code{sex} ($\{0,1\}$), \code{chest} pain type ($\{1,2,3,4\}$), \code{fasting\_blood\_sugar} ($\{0,1\}$), \code{resting\_ecg} ($\{0,1,2\}$), \code{exercise\_induced\_angina} ($\{0,1\}$), \code{slope} ($\{1,2,3\}$), and \code{thal} ($\{3,6,7\}$). Treating codes such as \code{thal} $\in \{3,6,7\}$ or \code{chest} $\in \{1,2,3,4\}$ as real magnitudes would create spurious distances.
+Crucially, raw ARFF headers do not always capture attribute semantics. On \code{Heart-Statlog}, every feature is declared numeric in the header, even though seven attributes encode discrete clinical categories: sex, fasting blood sugar, exercise-induced angina, chest pain type (codes 1--4), resting ECG (0--2), ST-segment slope (1--3), and thalassemia status (\code{thal}, coded as 3, 6, or 7). Treating unordered integer codes such as \code{thal} as metric quantities would introduce spurious numeric distances between unrelated categories.
 
-\subsection{ARFF Loading and Type-Inferred Shared Preprocessing}
+\subsection{Shared Preprocessing and Representation Views}
 \label{sec:preprocessing}
 
-Each dataset is loaded in full with \code{scipy.io.arff.loadarff}, without cross-validation splits. Missing nominal markers (\code{?}) become \code{NaN}, so imputation is handled the same way everywhere, even though all three datasets are complete.
-
-ARFF headers do not always reflect what an attribute means, so each feature's role is resolved in three steps:
+Each dataset is loaded in full without train/test splits using \code{scipy.io.arff.loadarff}, converting any nominal \code{?} markers to missing values so imputation stays uniform even on complete data. Feature roles are resolved in three transparent stages:
 \begin{enumerate}
-  \item Documented domain roles come first: \code{cmc}'s \code{weducation}, \code{heducation}, and \code{living\_index} keep their ordinal order, and \code{Heart-Statlog}'s \code{number\_of\_major\_vessels} ($\in \{0,1,2,3\}$) stays numeric because it is an ordered count, not an unordered category.
-  \item Attributes declared nominal in the header stay categorical.
-  \item Attributes declared \code{REAL} or \code{NUMERIC} are then inspected: columns with fractional values stay numeric, $\{0,1\}$ columns become binary categorical, and integer columns with $n \ge 20$, at most $6$ distinct levels spanning $\le 10$, and a distinct-value ratio below $5\%$ become categorical codes. On \code{Heart-Statlog}, this recovers all seven coded categorical attributes without hard-coding them.
+  \item \textbf{Domain overrides:} Known ordered attributes retain their semantics---\code{cmc} education and standard-of-living indices remain ordinal, and \code{Heart-Statlog}'s vessel count (0--3) stays numeric as a true count.
+  \item \textbf{Header nominal attributes:} Declared nominal columns remain categorical.
+  \item \textbf{Code detection:} Integer columns with at least 20 rows, at most 6 distinct values spanning at most 10, and a low distinct-value ratio are inferred as binary or nominal codes, automatically recovering all seven coded clinical categories in \code{Heart-Statlog}.
 \end{enumerate}
 
-One \textbf{shared preprocessing} step produces two views of the same rows, so the algorithms are compared on equal terms:
-\begin{enumerate}
-  \item The \textbf{numeric view} $\mathbf{X} \in [0,1]^{n \times d}$ is used by \alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{Fuzzy C-Means}, \alg{PCA}, and \alg{Isomap}. Numeric features are median-imputed and min--max scaled to $[0,1]$; categorical features are mode-imputed and encoded as one $0/1$ column if binary, as the scaled rank $r/(L-1) \in [0,1]$ if ordinal (keeping the order without adding columns), and as one-hot indicators otherwise. With every column in $[0,1]$, no feature dominates Euclidean distances through its physical units (e.g., cholesterol in mg/dL vs.\ binary sex). This gives $d=12$ columns for \code{cmc} (vs.\ 21 with pure one-hot), $d=2$ for \code{TAO-Grid}, and $d=22$ for \code{Heart-Statlog}.
-  \item The \textbf{mixed view} $\mathbf{X}_{\text{mixed}} \in \mathbb{R}^{n \times m}$ is used only by \alg{K-Prototypes}, which works on mixed attributes directly. Its numeric columns equal those of $\mathbf{X}$ (min--max scaled to $[0,1]$), and its categorical columns keep integer level codes $0,\dots,L-1$, flagged as categorical. Every partition, including those of \alg{K-Prototypes}, is scored on the same numeric matrix $\mathbf{X}$, so Silhouette, DBI, and Calinski--Harabasz remain comparable across all six algorithms.
-\end{enumerate}
+A single deterministic pipeline then produces two aligned views of the same observations:
+\begin{itemize}
+  \item \textbf{Numeric view:} Numeric attributes are median-imputed and min--max scaled to the unit interval $[0, 1]$ so large-scale variables (such as serum cholesterol) do not dominate Euclidean distances. Binary attributes are coded as 0/1 indicators, ordinal attributes as equally spaced scores in $[0, 1]$, and multi-level nominal attributes as one-hot indicators. This produces 12 columns on \code{cmc} (versus 21 under pure one-hot encoding), 2 on \code{TAO-Grid}, and 22 on \code{Heart-Statlog}. \alg{DBSCAN}, \alg{BIRCH}, \alg{K-Means}, \alg{K-Means++}, \alg{FCM}, \alg{PCA}, and \alg{Isomap} all operate on this shared view.
+  \item \textbf{Mixed view:} Designed exclusively for \alg{K-Prototypes}, this view keeps the same scaled $[0, 1]$ numeric columns alongside integer-coded categorical columns. Every algorithm's resulting partition---including \alg{K-Prototypes}---is scored on the shared numeric view so internal geometric metrics remain strictly comparable across all methods.
+\end{itemize}
