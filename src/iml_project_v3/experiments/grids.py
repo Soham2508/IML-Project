@@ -34,6 +34,7 @@ __all__ = [
     "DBSCAN_MIN_SAMPLES",
     "DBSCAN_SEARCH_ALGORITHMS",
     "FCM_INITS",
+    "FCM_MAX_ITER",
     "FCM_M_VALUES",
     "FCM_STOP_CRITERIA",
     "FCM_STOP_CRITERION",
@@ -61,6 +62,7 @@ KMEANS_METRICS: tuple[str, ...] = ("sqeuclidean", "manhattan")
 KPROTOTYPES_GAMMAS: tuple[float | None, ...] = (None, 0.1, 0.5, 1.0)
 FCM_M_VALUES: tuple[float, ...] = (1.5, 2.0, 2.5, 3.0)
 FCM_INITS: tuple[str, ...] = ("random_memberships", "random_centers")
+FCM_MAX_ITER: int = 1000
 FCM_STOP_CRITERION: str = "centers"
 FCM_TOL: float = 1e-5
 # Stopping-rule study (m=2, random_memberships): every criterion with every tolerance.
@@ -120,14 +122,28 @@ def default_grid(algorithm: str, dataset: PreparedDataset, quick: bool = False) 
         m_values = (2.0,) if quick else FCM_M_VALUES
         inits = FCM_INITS[:1] if quick else FCM_INITS
         grid = [
-            {"n_clusters": c, "m": m, "init": init, "stop_criterion": FCM_STOP_CRITERION, "tol": FCM_TOL}
+            {
+                "n_clusters": c,
+                "m": m,
+                "init": init,
+                "stop_criterion": FCM_STOP_CRITERION,
+                "tol": FCM_TOL,
+                "max_iter": FCM_MAX_ITER,
+            }
             for init in inits
             for m in m_values
             for c in k_values
         ]
         if not quick:
             grid += [
-                {"n_clusters": c, "m": 2.0, "init": "random_memberships", "stop_criterion": stop, "tol": tol}
+                {
+                    "n_clusters": c,
+                    "m": 2.0,
+                    "init": "random_memberships",
+                    "stop_criterion": stop,
+                    "tol": tol,
+                    "max_iter": FCM_MAX_ITER,
+                }
                 for stop in FCM_STOP_CRITERIA
                 for tol in FCM_TOLS
                 for c in k_values

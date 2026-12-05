@@ -10,11 +10,14 @@ import pandas as pd
 
 from iml_project_v3.core.pca import PCA
 from iml_project_v3.experiments.dimensionality import (
+    _resolve_clustering,
+    _select_original_plot_columns,
     choose_best_algorithm,
     compare_spaces,
     format_pca_report,
     run_dimensionality_analysis,
 )
+from iml_project_v3.utils.preprocessing import PreparedDataset
 from tests.v3.fixtures import ToyDatasetTestCase
 
 
@@ -125,6 +128,71 @@ class DimensionalityTests(ToyDatasetTestCase):
         with self.assertRaises(ValueError):
             run_dimensionality_analysis("toy", data_root=self.root, algorithm="dbscan", log=None,
                                         output_dir=self.root)
+
+    def test_select_original_plot_columns_prefers_numeric_over_onehot(self) -> None:
+        rng = np.random.default_rng(0)
+        n = 60
+        X = np.column_stack([
+            rng.uniform(0.0, 0.2, size=n),   # low-variance numeric
+            rng.uniform(0.0, 0.15, size=n),  # low-variance numeric
+            np.tile([0.0, 1.0], n // 2),     # high-variance one-hot (var=0.25)
+            np.tile([1.0, 0.0], n // 2),     # high-variance one-hot (var=0.25)
+        ])
+        ds = PreparedDataset(
+            name="mixed",
+            X=X,
+            feature_names=["num_a", "num_b", "cat=x", "cat=y"],
+            y=np.zeros(n, dtype=np.int64),
+            class_names=["0"],
+            X_mixed=X[:, :3],
+            attribute_names=["num_a", "num_b", "cat"],
+            categorical_indices=[2],
+            encoding="ordinal",
+            info={"attribute_roles": {"num_a": "numeric", "num_b": "numeric"}},
+        )
+        self.assertEqual(_select_original_plot_columns(ds), (0, 1))
+
+    def test_resolve_clustering_never_uses_class_count(self) -> None:
+        ds = PreparedDataset(
+            name="toy7",
+            X=self.dataset.X,
+            feature_names=self.dataset.feature_names,
+            y=np.arange(self.dataset.n_samples, dtype=np.int64) % 7,
+            class_names=[f"c{i}" for i in range(7)],
+            X_mixed=self.dataset.X_mixed,
+            attribute_names=self.dataset.attribute_names,
+            categorical_indices=self.dataset.categorical_indices,
+            encoding=self.dataset.encoding,
+            info=self.dataset.info,
+        )
+        alg, params = _resolve_clustering(ds, "kmeans", None, None, lambda _: None)
+        self.assertEqual(alg, "kmeans")
+        self.assertEqual(params["n_clusters"], 3)
+
+    def test_choose_best_algorithm_respects_criterion_and_tiebreaks(self) -> None:
+        best = pd.DataFrame([
+            {
+                "algorithm": "kmeans++",
+                "config_id": json.dumps({"n_clusters": 4}),
+                "silhouette_mean": 0.7,
+                "davies_bouldin_mean": 0.4,
+            },
+            {
+                "algorithm": "kmeans",
+                "config_id": json.dumps({"n_clusters": 3}),
+                "silhouette_mean": 0.7,
+                "davies_bouldin_mean": 0.9,
+            },
+        ])
+        alg_db, params_db, score_db = choose_best_algorithm(
+            self.dataset, best, criterion="davies_bouldin"
+        )
+        self.assertEqual((alg_db, params_db, score_db), ("kmeans++", {"n_clusters": 4}, 0.4))
+
+        alg_sil, params_sil, _ = choose_best_algorithm(
+            self.dataset, best, criterion="silhouette"
+        )
+        self.assertEqual((alg_sil, params_sil), ("kmeans", {"n_clusters": 3}))
 
 
 if __name__ == "__main__":

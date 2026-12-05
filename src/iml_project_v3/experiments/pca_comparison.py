@@ -40,7 +40,11 @@ from iml_project_v3.utils.preprocessing import (
     PreparedDataset,
     prepare_dataset,
 )
-from iml_project_v3.utils.visualization import cluster_color_map, scatter_labeled
+from iml_project_v3.utils.visualization import (
+    DEFAULT_DPI,
+    cluster_color_map,
+    scatter_labeled,
+)
 
 __all__ = ["DEFAULT_KERNELS", "compare_pca_variants", "main", "run_pca_comparison"]
 
@@ -79,9 +83,9 @@ def _plot_variants_2d(
     """Save a headless grid of 2-D projections for every compared PCA variant."""
     names = list(embeddings)
     n_plots = len(names)
-    ncols = 3 if n_plots >= 3 else n_plots
+    ncols = min(3, n_plots)
     nrows = int(np.ceil(n_plots / ncols))
-    fig = Figure(figsize=(4.8 * ncols, 4.2 * nrows), dpi=150)
+    fig = Figure(figsize=(4.8 * ncols, 4.2 * nrows), dpi=DEFAULT_DPI)
     FigureCanvasAgg(fig)
     axes = np.atleast_1d(fig.subplots(nrows, ncols)).ravel()
 
@@ -103,13 +107,13 @@ def _plot_variants_2d(
     fig.suptitle(f"{dataset_name}: Own PCA vs. scikit-learn PCA variants (2-D)", fontsize=12)
     fig.tight_layout(rect=(0.0, 0.06, 1.0, 0.95))
     save_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(save_path, dpi=150)
+    fig.savefig(save_path, dpi=DEFAULT_DPI)
     return save_path
 
 
 def compare_pca_variants(
     dataset: PreparedDataset,
-    variance: float | int = 0.9,
+    variance: float = 0.9,
     batch_size: int | None = None,
     kernels: Sequence[str] = DEFAULT_KERNELS,
 ) -> tuple[pd.DataFrame, dict[str, npt.NDArray[np.float64]]]:
@@ -240,7 +244,7 @@ def run_pca_comparison(
     output_dir: str | Path = "results/experiment_results_1",
     data_root: str | Path = "data",
     encoding: str = "ordinal",
-    variance: float | int = 0.9,
+    variance: float = 0.9,
     batch_size: int | None = None,
     kernels: Sequence[str] = DEFAULT_KERNELS,
     plots: bool = True,

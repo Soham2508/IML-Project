@@ -18,11 +18,15 @@ from __future__ import annotations
 import itertools
 import time
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
+from typing import Any
 
-import matplotlib.pyplot as plt
+import matplotlib
 import numpy as np
 import pandas as pd
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from scipy.spatial.distance import pdist, squareform
 from sklearn.metrics import adjusted_rand_score, silhouette_score
 
@@ -35,6 +39,7 @@ from iml_project_v3.core.clustering.dbscan import (
 from iml_project_v3.core.clustering.fuzzy_cmeans import FuzzyCMeansClusterer
 from iml_project_v3.core.clustering.kmeans import KMeansClusterer
 from iml_project_v3.experiments.evaluation import ClusteringEvaluator
+from iml_project_v3.experiments.execution import config_params
 from iml_project_v3.utils.preprocessing import prepare_dataset
 
 SWEEP = Path("results/experiment_results_3")
@@ -58,6 +63,39 @@ _DATA: dict[tuple[str, str], object] = {}
 EVAL = ClusteringEvaluator()
 
 
+_DEFAULT_DBSCAN_PICKS: dict[str, dict[str, Any]] = {
+    "cmc": {"eps": 0.412166, "min_samples": 20, "metric": "euclidean"},
+    "heart-statlog": {"eps": 1.496132, "min_samples": 3, "metric": "euclidean"},
+    "grid": {"eps": 2.7e-05, "min_samples": 10, "metric": "cosine"},
+}
+_DEFAULT_BIRCH_PICKS: dict[str, dict[str, Any]] = {
+    "cmc": {"threshold": 0.2, "branching_factor": 10, "n_clusters": 4},
+    "grid": {"threshold": 0.3, "branching_factor": 10, "n_clusters": 3},
+    "heart-statlog": {"threshold": 0.2, "branching_factor": 10, "n_clusters": 8},
+}
+_DEFAULT_K_PICKS: dict[str, int] = {"cmc": 3, "grid": 3, "heart-statlog": 2}
+
+
+def _new_figure(figsize: tuple[float, float]) -> Figure:
+    fig = Figure(figsize=figsize, dpi=RC_PARAMS["figure.dpi"])
+    FigureCanvasAgg(fig)
+    return fig
+
+
+def _load_best_config(ds: str, algorithm: str) -> dict[str, Any] | None:
+    """Load best parameters for ``algorithm`` on ``ds`` from ``SWEEP``, or ``None``."""
+    path = SWEEP / ds / "clustering" / "best_configurations.csv"
+    if not path.is_file():
+        return None
+    best_df = pd.read_csv(path)
+    if "algorithm" not in best_df.columns or "config_id" not in best_df.columns:
+        return None
+    rows = best_df[best_df["algorithm"] == algorithm]
+    if rows.empty:
+        return None
+    return config_params(str(rows.iloc[0]["config_id"]))
+
+
 def data(name: str):
     key = (DATA_ROOT, name)
     if key not in _DATA:
@@ -75,11 +113,11 @@ def save(df: pd.DataFrame, name: str) -> pd.DataFrame:
     return df
 
 
-def savefig(fig, name: str) -> None:
+def savefig(fig: Figure, name: str) -> None:
     FIG.mkdir(parents=True, exist_ok=True)
     fig.savefig(FIG / f"{name}.pdf")
     fig.savefig(FIG / f"{name}.png", dpi=200)
-    plt.close(fig)
+    fig.clear()
 
 
 def eps_candidates(X, ms, metric):
@@ -101,7 +139,8 @@ def eligible(k, noise, cap=0.30):
 
 def stage_dbscan_params() -> None:
     """eps/min_samples vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity."""
-    fig, axes = plt.subplots(3, 3, figsize=(10.5, 7.4))
+    fig = _new_figure((10.5, 7.4))
+    axes = fig.subplots(3, 3)
     best_rows, cap_rows = [], []
     for r, ds in enumerate(DATASETS):
         a = sweep(ds)
@@ -191,10 +230,11 @@ def stage_dbscan_timing(repeats: int = 7) -> None:
                                                   algorithm=alg).fit(X).get_result()
                             times.append(res.execution_time)
                         labels[alg] = res.labels
+                        mean_t = float(np.mean(times))
                         rows.append({"dataset": ds, "metric": metric, "algorithm": alg,
                                      "min_samples": ms, "eps": eps,
                                      "time_median_ms": 1e3 * float(np.median(times)),
-                                     "time_cv": float(np.std(times) / np.mean(times))})
+                                     "time_cv": float(np.std(times) / mean_t) if mean_t > 0 else 0.0})
                     ref = labels[algs[0]]
                     for alg in algs:
                         rows[-len(algs) + algs.index(alg)]["identical"] = bool(
@@ -211,23 +251,26 @@ def stage_dbscan_timing(repeats: int = 7) -> None:
 
 def stage_dbscan_structure() -> None:
     """Cluster sizes of selected DBSCAN partitions; angular layout of TAO-Grid cosine clusters."""
-    picks = {"cmc": (0.412166, 20, "euclidean"), "heart-statlog": (1.496132, 3, "euclidean"),
-             "grid": (2.7e-05, 10, "cosine")}
     rows = []
-    for ds, (eps, ms, metric) in picks.items():
+    tab20 = matplotlib.colormaps["tab20"]
+    for ds in DATASETS:
+        cfg = _load_best_config(ds, "dbscan") or _DEFAULT_DBSCAN_PICKS.get(ds)
+        if cfg is None:
+            continue
         D = data(ds)
-        lab = DBSCANClusterer(eps=eps, min_samples=ms, metric=metric).fit(D.X).get_result().labels
+        lab = DBSCANClusterer(**cfg).fit(D.X).get_result().labels
         ids, counts = np.unique(lab, return_counts=True)
         rows.append({"dataset": ds, "sizes": dict(zip(ids.tolist(), counts.tolist()))})
         if ds == "grid":
             ang = np.degrees(np.arctan2(D.X[:, 1], D.X[:, 0]))
             spans = sorted((float(ang[lab == c].min()), float(ang[lab == c].max()), int(c))
                            for c in ids if c != -1)
-            overlaps = sum(1 for (a0, a1, _), (b0, b1, _) in zip(spans, spans[1:]) if b0 < a1)
+            overlaps = sum(1 for (a0, a1, _), (b0, b1, _) in itertools.pairwise(spans) if b0 < a1)
             rows.append({"dataset": "grid_angles", "sizes": spans, "overlaps": overlaps})
-            fig, ax = plt.subplots(figsize=(3.4, 3.2))
+            fig = _new_figure((3.4, 3.2))
+            ax = fig.subplots()
             for i, c in enumerate([c for c in ids if c != -1]):
-                ax.scatter(*D.X[lab == c].T, s=4, color=plt.cm.tab20(i % 20))
+                ax.scatter(*D.X[lab == c].T, s=4, color=tab20(i % 20))
             ax.scatter(*D.X[lab == -1].T, s=4, color="black", label="noise")
             ax.set_xlabel("x (min-max scaled)")
             ax.set_ylabel("y (min-max scaled)")
@@ -259,8 +302,8 @@ def stage_distance_contrast() -> None:
 
 
 def stage_birch_params() -> None:
-    fig, axes = plt.subplots(1, 4, figsize=(12.5, 2.9),
-                             gridspec_kw={"width_ratios": [1, 1, 1, 0.9]})
+    fig = _new_figure((12.5, 2.9))
+    axes = fig.subplots(1, 4, gridspec_kw={"width_ratios": [1, 1, 1, 0.9]})
     bf_rows = []
     for i, ds in enumerate(DATASETS):
         b = sweep(ds)
@@ -271,7 +314,7 @@ def stage_birch_params() -> None:
         kk = b[b.K > 0].pivot_table(index="param_threshold", columns="K", values="n_clusters_mean")
         sil = sil.reindex(kk.index)
         ax = axes[i]
-        cmap = plt.get_cmap("viridis").copy()
+        cmap = matplotlib.colormaps["viridis"].copy()
         cmap.set_bad("#dddddd")
         im = ax.imshow(np.ma.masked_invalid(sil.values), cmap=cmap, aspect="auto", vmin=np.nanmin(sil.values),
                        vmax=np.nanmax(sil.values))
@@ -313,19 +356,26 @@ def stage_birch_rerun() -> None:
     for bf in (10, 25, 50):
         lab = BIRCHClusterer(threshold=0.05, branching_factor=bf, n_clusters=2).fit(D.X).get_result().labels
         ev = EVAL.evaluate(D.X, lab, D.y).metrics
-        old = main[main.param_branching_factor == bf].iloc[0]
-        rows.append({"dataset": "grid", "threshold": 0.05, "K": 2, "branching_factor": bf,
-                     "ari_rerun": ev["ari"], "purity_rerun": ev["purity"], "silhouette_rerun": ev["silhouette"],
-                     "ari_main_sweep": old.ari_mean, "purity_main_sweep": old.purity_mean,
-                     "silhouette_main_sweep": old.silhouette_mean})
+        subset = main[main.param_branching_factor == bf]
+        old = subset.iloc[0] if not subset.empty else None
+        rows.append({
+            "dataset": "grid", "threshold": 0.05, "K": 2, "branching_factor": bf,
+            "ari_rerun": ev["ari"], "purity_rerun": ev["purity"], "silhouette_rerun": ev["silhouette"],
+            "ari_main_sweep": float(old.ari_mean) if old is not None else np.nan,
+            "purity_main_sweep": float(old.purity_mean) if old is not None else np.nan,
+            "silhouette_main_sweep": float(old.silhouette_mean) if old is not None else np.nan,
+        })
     print(save(pd.DataFrame(rows), "birch_threshold005_rerun").round(4).to_string())
 
 
 def stage_birch_order(n_perm: int = 10) -> None:
     """Sensitivity of BIRCH to the presentation order of the rows."""
-    picks = {"cmc": (0.2, 10, 4), "grid": (0.3, 10, 3), "heart-statlog": (0.2, 10, 8)}
     rows = []
-    for ds, (th, bf, k) in picks.items():
+    for ds in DATASETS:
+        cfg = _load_best_config(ds, "birch") or _DEFAULT_BIRCH_PICKS.get(ds)
+        if cfg is None:
+            continue
+        th, bf, k = cfg["threshold"], cfg["branching_factor"], cfg["n_clusters"]
         D = data(ds)
         rng = np.random.default_rng(0)
         labs, sils, aris = [], [], []
@@ -350,7 +400,8 @@ def stage_birch_order(n_perm: int = 10) -> None:
 
 
 def stage_kmeans_k() -> None:
-    fig, axes = plt.subplots(2, 3, figsize=(10.5, 4.7), sharex=True)
+    fig = _new_figure((10.5, 4.7))
+    axes = fig.subplots(2, 3, sharex=True)
     for i, ds in enumerate(DATASETS):
         k = sweep(ds)
         k = k[(k.algorithm == "kmeans") & (k.param_metric == "sqeuclidean")].sort_values(
@@ -441,12 +492,13 @@ def stage_fcm_m() -> None:
                                          "converged", "n_iter"]].mean().round(3).to_string())
     print(agg.groupby(["dataset", "init"])[["silhouette", "n_iter", "converged"]].mean().round(3).to_string())
 
-    fig, axes = plt.subplots(3, 3, figsize=(10.5, 7.0), sharex=True)
+    fig = _new_figure((10.5, 7.0))
+    axes = fig.subplots(3, 3, sharex=True)
     for i, ds in enumerate(DATASETS):
         g = rc[rc.dataset == ds]
         for j, m in enumerate(sorted(g.m.unique())):
             h = g[g.m == m].sort_values("C")
-            kw = dict(color=COLORS[j], marker="o", ms=3.5, lw=1.3, label=f"m={m:g}")
+            kw = {"color": COLORS[j], "marker": "o", "ms": 3.5, "lw": 1.3, "label": f"m={m:g}"}
             axes[0, i].plot(h.C, h.silhouette, **kw)
             axes[1, i].plot(h.C, h.n_effective, **kw)
             axes[2, i].plot(h.C, h.frac_max_u_below_0_9 * 100, **kw)
@@ -461,20 +513,29 @@ def stage_fcm_m() -> None:
     savefig(fig, "fcm_m_study")
 
 
+def _fcm_labels(X: np.ndarray, n_clusters: int, m: float, seed: int) -> np.ndarray:
+    return (
+        FuzzyCMeansClusterer(
+            n_clusters=n_clusters, m=m, init="random_centers", max_iter=MAX_ITER, random_state=seed
+        )
+        .fit(X)
+        .get_result()
+        .labels
+    )
+
+
 def stage_fcm_m_agreement() -> None:
     """Agreement (ARI) of the crisp FCM partition at each m with the m=1.5 partition, per seed."""
-    picks = {"cmc": 3, "grid": 3, "heart-statlog": 2}
     rows = []
-    for ds, C in picks.items():
+    for ds in DATASETS:
+        cfg = _load_best_config(ds, "fcm")
+        C = int(cfg["n_clusters"]) if cfg and "n_clusters" in cfg else _DEFAULT_K_PICKS[ds]
         D = data(ds)
         for s in SEEDS:
-            def labels(m):
-                return FuzzyCMeansClusterer(n_clusters=C, m=m, init="random_centers", max_iter=MAX_ITER,
-                                            random_state=s).fit(D.X).get_result().labels
-            ref = labels(1.5)
+            ref = _fcm_labels(D.X, C, 1.5, s)
             for m in (1.1, 1.25, 1.5, 2.0, 2.5, 3.0):
                 rows.append({"dataset": ds, "C": C, "seed": s, "m": m,
-                             "ari_vs_m1_5": adjusted_rand_score(ref, labels(m))})
+                             "ari_vs_m1_5": adjusted_rand_score(ref, _fcm_labels(D.X, C, m, s))})
     df = save(pd.DataFrame(rows), "fcm_m_agreement_raw")
     summ = df.groupby(["dataset", "C", "m"]).ari_vs_m1_5.agg(["mean", "min"]).reset_index()
     print(save(summ, "fcm_m_agreement").round(4).to_string())
@@ -493,8 +554,13 @@ def stage_fcm_stop() -> None:
                     for tol in (1e-3, 1e-5, 1e-7):
                         res, r = fcm_row(ds, D, {"n_clusters": C, "m": 1.5, "init": "random_centers",
                                                  "stop_criterion": stop, "tol": tol}, s)
+                        rel_gap = (
+                            (r["objective"] - rr["objective"]) / rr["objective"]
+                            if rr["objective"] > 0
+                            else 0.0
+                        )
                         rows.append({**r, "C": C, "stop": stop, "tol": tol,
-                                     "rel_obj_gap": (r["objective"] - rr["objective"]) / rr["objective"],
+                                     "rel_obj_gap": rel_gap,
                                      "ari_vs_ref": adjusted_rand_score(ref.labels, res.labels),
                                      "ref_converged": rr["converged"]})
     df = save(pd.DataFrame(rows), "fcm_stop_raw")
@@ -508,13 +574,20 @@ def stage_fcm_stop() -> None:
 
 def stage_fcm_final() -> None:
     """Selected FCM configurations rerun with max_iter=1000."""
-    picks = {"cmc": 3, "grid": 3, "heart-statlog": 2}
     rows = []
-    for ds, C in picks.items():
+    for ds in DATASETS:
+        cfg = _load_best_config(ds, "fcm") or {}
+        C = int(cfg.get("n_clusters", _DEFAULT_K_PICKS[ds]))
+        fcm_params = {
+            "n_clusters": C,
+            "m": cfg.get("m", 1.5),
+            "init": cfg.get("init", "random_centers"),
+            "stop_criterion": cfg.get("stop_criterion", "centers"),
+            "tol": cfg.get("tol", 1e-5),
+        }
         D = data(ds)
         for s in SEEDS:
-            res, r = fcm_row(ds, D, {"n_clusters": C, "m": 1.5, "init": "random_centers",
-                                     "stop_criterion": "centers", "tol": 1e-5}, s)
+            res, r = fcm_row(ds, D, fcm_params, s)
             ev = EVAL.evaluate(D.X, res.labels, D.y).metrics
             rows.append({**r, "C": C, "dbi": ev["davies_bouldin"], "purity": ev["purity"]})
     df = save(pd.DataFrame(rows), "fcm_final_raw")
@@ -533,39 +606,59 @@ def _time(fn, repeats=5):
     return res, float(np.median(ts))
 
 
+def _fit_dbscan(X: np.ndarray, dbscan_kw: dict[str, Any]):
+    return DBSCANClusterer(**dbscan_kw).fit(X).get_result()
+
+
+def _fit_birch(X: np.ndarray, birch_kw: dict[str, Any], n_clusters: int):
+    return BIRCHClusterer(**birch_kw, n_clusters=n_clusters).fit(X).get_result()
+
+
+def _fit_kmeans(X: np.ndarray, n_clusters: int, seed: int):
+    return KMeansClusterer(n_clusters=n_clusters, random_state=seed).fit(X).get_result()
+
+
+def _fit_fcm(X: np.ndarray, n_clusters: int, seed: int):
+    return FuzzyCMeansClusterer(
+        n_clusters=n_clusters, m=1.5, init="random_centers", max_iter=MAX_ITER, random_state=seed
+    ).fit(X).get_result()
+
+
 def stage_scaling() -> None:
     """Runtime vs n (log-log slope), vs d at fixed n, vs K at fixed n and d; per iteration where iterative."""
-    best = {
-        "cmc": {"dbscan": dict(eps=0.412166, min_samples=20), "birch": dict(threshold=0.2, branching_factor=10), "K": 3},
-        "grid": {"dbscan": dict(eps=2.7e-05, min_samples=10, metric="cosine"), "birch": dict(threshold=0.3, branching_factor=10), "K": 3},
-        "heart-statlog": {"dbscan": dict(eps=1.496132, min_samples=3), "birch": dict(threshold=0.2, branching_factor=10), "K": 2},
-    }
+    best: dict[str, dict[str, Any]] = {}
+    for ds in DATASETS:
+        db_cfg = _load_best_config(ds, "dbscan") or _DEFAULT_DBSCAN_PICKS[ds]
+        bi_cfg = _load_best_config(ds, "birch") or _DEFAULT_BIRCH_PICKS[ds]
+        bi_kw = {k: v for k, v in bi_cfg.items() if k != "n_clusters"}
+        km_cfg = _load_best_config(ds, "kmeans")
+        k_val = int(km_cfg["n_clusters"]) if km_cfg and "n_clusters" in km_cfg else _DEFAULT_K_PICKS[ds]
+        best[ds] = {"dbscan": db_cfg, "birch": bi_kw, "K": k_val}
     rows = []
 
     def run_all(ds, X, K, tag, value, dbscan_kw):
         out = []
-        r, t = _time(lambda: DBSCANClusterer(**dbscan_kw).fit(X).get_result())
+        r, t = _time(partial(_fit_dbscan, X, dbscan_kw))
         out.append(("DBSCAN", t, np.nan))
         # BIRCH runs at the same K as K-Means and FCM; its time is nearly flat in K.
-        r, t = _time(lambda: BIRCHClusterer(**best[ds]["birch"], n_clusters=K).fit(X).get_result())
+        r, t = _time(partial(_fit_birch, X, best[ds]["birch"], K))
         out.append(("BIRCH", t, np.nan))
         for s in range(3):
-            r, t = _time(lambda: KMeansClusterer(n_clusters=K, random_state=s).fit(X).get_result(), 3)
+            r, t = _time(partial(_fit_kmeans, X, K, s), 3)
             out.append(("K-Means", t, r.metadata["n_iter"]))
-            r, t = _time(lambda: FuzzyCMeansClusterer(n_clusters=K, m=1.5, init="random_centers",
-                                                      max_iter=MAX_ITER, random_state=s).fit(X).get_result(), 3)
+            r, t = _time(partial(_fit_fcm, X, K, s), 3)
             out.append(("FCM", t, r.metadata["n_iter"]))
         for alg, t, it in out:
             rows.append({"dataset": ds, "vary": tag, "value": value, "algorithm": alg,
                          "time_ms": 1e3 * t, "n_iter": it,
-                         "time_per_iter_ms": 1e3 * t / it if it == it and it else np.nan})
+                         "time_per_iter_ms": 1e3 * t / it if pd.notna(it) and it > 0 else np.nan})
 
     rng = np.random.default_rng(0)
     for ds in DATASETS:
         X = data(ds).X
         K = best[ds]["K"]
         for frac in (0.25, 0.5, 0.75, 1.0):
-            idx = rng.choice(len(X), int(round(frac * len(X))), replace=False)
+            idx = rng.choice(len(X), round(frac * len(X)), replace=False)
             run_all(ds, X[idx], K, "n", len(idx), best[ds]["dbscan"])
     X = data("cmc").X
     for d in (2, 4, 6, 8, 10, 12):
@@ -573,7 +666,7 @@ def stage_scaling() -> None:
         Xd = X[:, cols]
         kd = k_distance_curve(Xd, 20)
         eps = float(np.quantile(kd[kd > 0], 0.5))
-        run_all("cmc", Xd, 3, "d", d, dict(eps=eps, min_samples=20))
+        run_all("cmc", Xd, 3, "d", d, {"eps": eps, "min_samples": 20})
     for K in (2, 4, 6, 8, 10):
         run_all("cmc", X, K, "K", K, best["cmc"]["dbscan"])
     df = save(pd.DataFrame(rows), "scaling_raw")
@@ -596,7 +689,8 @@ def stage_scaling_plot() -> None:
 
 
 def _plot_scaling(agg: pd.DataFrame) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.8))
+    fig = _new_figure((10.5, 2.8))
+    axes = fig.subplots(1, 3)
     g = agg[(agg.vary == "n") & (agg.dataset == "cmc")]
     for i, alg in enumerate(["DBSCAN", "BIRCH", "K-Means", "FCM"]):
         h = g[g.algorithm == alg]
@@ -644,8 +738,7 @@ def run_followup(
     stages = stages or [name for name in STAGES if name != "scaling_plot"]
     if unknown:
         raise SystemExit(f"Unknown stages {sorted(unknown)}; choose from {list(STAGES)}.")
-    plt.switch_backend("Agg")
-    with plt.rc_context(RC_PARAMS):
+    with matplotlib.rc_context(RC_PARAMS):
         for name in stages:
             t0 = time.perf_counter()
             print(f"== {name}")

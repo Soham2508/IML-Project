@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import warnings
 
 import numpy as np
 
@@ -64,6 +65,17 @@ class IsomapEmbedderTests(unittest.TestCase):
             IsomapEmbedder(n_neighbors=10).fit_transform(np.zeros((5, 2)))
         with self.assertRaises(ValueError):
             IsomapEmbedder().fit_transform(np.array([[np.nan, 1.0]] * 20))
+
+    def test_rank_deficient_1d_emits_no_runtime_warning_and_finite_error(self) -> None:
+        X = np.linspace(0.0, 1.0, 30)[:, None]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", RuntimeWarning)
+            embedder = IsomapEmbedder(n_components=2, n_neighbors=5)
+            embedder.fit_transform(X)
+        runtime_warnings = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+        self.assertEqual(runtime_warnings, [])
+        self.assertTrue(np.isfinite(embedder.reconstruction_error_))
+        self.assertGreaterEqual(embedder.reconstruction_error_, 0.0)
 
 
 if __name__ == "__main__":

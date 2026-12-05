@@ -75,6 +75,14 @@ def load_full_dataset(
         if match:
             folds[int(match.group("fold"))] = path
     if not folds:
+        standalone = sorted(p for p in directory.glob("*.arff") if ".fold." not in p.name)
+        if len(standalone) == 1:
+            frame, names, types = load_arff_table(standalone[0])
+            return frame, names, types, {
+                "name": name,
+                "source": "single file",
+                "files": [str(standalone[0])],
+            }
         raise FileNotFoundError(f"No {name}.arff or *.test.arff fold files in {directory}")
     if sorted(folds) != list(range(len(folds))):
         raise ValueError(f"Test fold indices of {name!r} are not contiguous: {sorted(folds)}")

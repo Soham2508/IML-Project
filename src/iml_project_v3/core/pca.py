@@ -78,7 +78,7 @@ class PCA(BaseEmbedder):
         "execution_time_",
     )
 
-    def __init__(self, n_components: int | float | None = None) -> None:
+    def __init__(self, n_components: float | None = None) -> None:
         self.n_components = _check_n_components(n_components)
         self._reset_fit_state()
 

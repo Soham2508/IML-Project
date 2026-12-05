@@ -54,6 +54,14 @@ class CliTests(unittest.TestCase):
                   "--algorithms", "kmeans", "kmeans++", "kprototypes", "--isomap-neighbors", "5")
         self.assertTrue((self.out / "toy" / "clustering" / "best_configurations.csv").is_file())
         self.assertTrue((self.out / "toy" / "dimensionality" / "summary.json").is_file())
+        self.assertTrue((self.out / "pca_variants_comparison.csv").is_file())
+        self.assertTrue((self.out / "toy" / "pca_comparison" / "pca_variants_comparison.csv").is_file())
+
+    def test_pca_compare(self) -> None:
+        text = self._run("pca-compare", "--datasets", "toy", "--kernels", "linear", "rbf")
+        self.assertIn("Own PCA (covariance)", text)
+        self.assertTrue((self.out / "pca_variants_comparison.csv").is_file())
+        self.assertTrue((self.out / "toy" / "pca_comparison" / "pca_variants_2d.png").is_file())
 
     def test_pca_with_explicit_algorithm(self) -> None:
         text = self._run("pca", "--datasets", "toy", "--seeds", "2", "--algorithm", "kmeans",

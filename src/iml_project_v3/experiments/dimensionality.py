@@ -46,7 +46,7 @@ from iml_project_v3.core.clustering.registry import (
 )
 from iml_project_v3.core.isomap import IsomapEmbedder
 from iml_project_v3.core.pca import PCA
-from iml_project_v3.experiments.aggregation import select_best, summarize
+from iml_project_v3.experiments.aggregation import CRITERIA, select_best, summarize
 from iml_project_v3.experiments.evaluation import ClusteringEvaluator, mean_pairwise_ari
 from iml_project_v3.experiments.execution import (
     DEFAULT_SEEDS,
@@ -73,24 +73,60 @@ ELIGIBLE_ALGORITHMS: tuple[str, ...] = ("kmeans", "kmeans++", "kprototypes")
 ISOMAP_NEIGHBORS_SWEEP: tuple[int, ...] = (5, 10, 20, 40)
 
 
+def _infer_criterion(best_configs: pd.DataFrame | None, criterion: str | None) -> str:
+    """Resolve selection criterion from explicit argument, ``best_configs``, or default."""
+    resolved = criterion
+    if (
+        resolved is None
+        and best_configs is not None
+        and not best_configs.empty
+        and "selection_criterion" in best_configs.columns
+    ):
+        non_null = best_configs["selection_criterion"].dropna()
+        if not non_null.empty:
+            candidate = str(non_null.iloc[0]).split()[0]
+            if candidate in CRITERIA:
+                resolved = candidate
+    if resolved is None:
+        resolved = "silhouette"
+    if resolved not in CRITERIA:
+        raise ValueError(f"criterion must be one of {sorted(CRITERIA)}, got {resolved!r}.")
+    return resolved
+
+
 def choose_best_algorithm(
     dataset: PreparedDataset,
     best_configs: pd.DataFrame | None = None,
     seeds: Sequence[int] = (0, 1, 2),
     k_values: Sequence[int] = tuple(range(2, 11)),
+    criterion: str | None = None,
+    eligible_algorithms: Sequence[str] = ELIGIBLE_ALGORITHMS,
 ) -> tuple[str, dict[str, Any], float]:
-    """Return ``(algorithm, params, mean silhouette)`` of the best eligible algorithm."""
+    """Return ``(algorithm, params, mean score)`` of the best eligible algorithm."""
+    resolved_criterion = _infer_criterion(best_configs, criterion)
     if best_configs is None or best_configs.empty:
         rows = []
-        for algorithm in ELIGIBLE_ALGORITHMS:
+        for algorithm in eligible_algorithms:
             grid = [prepare_algorithm_params(algorithm, dataset, {"n_clusters": k}) for k in k_values]
             rows.extend(run_algorithm(dataset, algorithm, grid, seeds))
-        best_configs = select_best(summarize(normalize_error_column(pd.DataFrame(rows))))
-    eligible = best_configs[best_configs["algorithm"].isin(ELIGIBLE_ALGORITHMS)]
+        best_configs = select_best(
+            summarize(normalize_error_column(pd.DataFrame(rows))),
+            criterion=resolved_criterion,
+        )
+    score_col = f"{resolved_criterion}_mean"
+    eligible = best_configs[best_configs["algorithm"].isin(eligible_algorithms)]
+    if score_col in eligible.columns:
+        eligible = eligible[eligible[score_col].notna()]
+    else:
+        eligible = eligible.iloc[0:0]
     if eligible.empty:
         raise ValueError("No K-Means, K-Means++ or K-Prototypes configuration to choose from.")
-    row = eligible.sort_values("silhouette_mean", ascending=False).iloc[0]
-    return row["algorithm"], config_params(row["config_id"]), float(row["silhouette_mean"])
+    higher_is_better = CRITERIA[resolved_criterion]
+    row = eligible.sort_values(
+        [score_col, "algorithm", "config_id"],
+        ascending=[not higher_is_better, True, True],
+    ).iloc[0]
+    return str(row["algorithm"]), config_params(row["config_id"]), float(row[score_col])
 
 
 def format_pca_report(
@@ -218,16 +254,37 @@ def _class_names(dataset: PreparedDataset) -> npt.NDArray[np.object_]:
     return np.array([dataset.class_names[c] for c in dataset.y], dtype=object)
 
 
+def _select_original_plot_columns(dataset: PreparedDataset) -> tuple[int, int]:
+    """Pick two columns for Step 2: highest-variance numeric attributes, else distinct-attribute columns."""
+    variances = dataset.X.var(axis=0)
+    numeric = _numeric_columns(dataset)
+    if len(numeric) >= 2:
+        ranked = sorted(numeric, key=lambda idx: float(variances[idx]), reverse=True)
+        return int(ranked[0]), int(ranked[1])
+    order = np.argsort(variances)[::-1].tolist()
+    first = int(order[0])
+    first_attr = dataset.feature_names[first].split("=", 1)[0]
+    second = next(
+        (
+            int(idx)
+            for idx in order[1:]
+            if dataset.feature_names[int(idx)].split("=", 1)[0] != first_attr
+        ),
+        int(order[1]),
+    )
+    return first, second
+
+
 def _plot_original_data(
     visualizer: ClusteringVisualizer, dataset: PreparedDataset, out_dir: Path
 ) -> None:
-    """Steps 1-2: the data on its two highest-variance encoded attributes, coloured by class."""
-    top_variance_indices = np.argsort(dataset.X.var(axis=0))[::-1][:2]
+    """Steps 1-2: the data on its two highest-variance numeric (or distinct) attributes, coloured by class."""
+    idx_x, idx_y = _select_original_plot_columns(dataset)
     visualizer.plot_clusters(
-        dataset.X[:, top_variance_indices], _class_names(dataset),
+        dataset.X[:, [idx_x, idx_y]], _class_names(dataset),
         f"{dataset.name}: original data (classes)", out_dir / "step2_original_data.png",
-        x_label=dataset.feature_names[top_variance_indices[0]],
-        y_label=dataset.feature_names[top_variance_indices[1]],
+        x_label=dataset.feature_names[idx_x],
+        y_label=dataset.feature_names[idx_y],
     )
 
 
@@ -306,17 +363,32 @@ def _resolve_clustering(
     params: dict[str, Any] | None,
     best_configs: pd.DataFrame | None,
     log: Callable[[str], None],
+    criterion: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """The algorithm and parameters used on the original and reduced data (task 3)."""
     if algorithm is None:
-        algorithm, params, silhouette = choose_best_algorithm(dataset, best_configs)
-        log(f"Best of {', '.join(DISPLAY_NAMES[a] for a in ELIGIBLE_ALGORITHMS)} by mean silhouette: "
-            f"{DISPLAY_NAMES[algorithm]} {params} (silhouette {silhouette:.4f})")
+        resolved_criterion = _infer_criterion(best_configs, criterion)
+        algorithm, params, score = choose_best_algorithm(
+            dataset, best_configs, criterion=resolved_criterion
+        )
+        log(f"Best of {', '.join(DISPLAY_NAMES[a] for a in ELIGIBLE_ALGORITHMS)} by mean {resolved_criterion}: "
+            f"{DISPLAY_NAMES[algorithm]} {params} ({resolved_criterion} {score:.4f})")
     elif algorithm not in ELIGIBLE_ALGORITHMS:
         raise ValueError(f"algorithm must be one of {ELIGIBLE_ALGORITHMS}, got {algorithm!r}.")
-    params = prepare_algorithm_params(
-        algorithm, dataset, params or {"n_clusters": len(dataset.class_names)}
-    )
+    elif params is None:
+        has_in_best = (
+            best_configs is not None
+            and not best_configs.empty
+            and (best_configs["algorithm"] == algorithm).any()
+        )
+        source = best_configs if has_in_best else None
+        resolved_criterion = _infer_criterion(source, criterion)
+        algorithm, params, score = choose_best_algorithm(
+            dataset, source, criterion=resolved_criterion, eligible_algorithms=(algorithm,)
+        )
+        log(f"Selected {DISPLAY_NAMES[algorithm]} configuration by mean {resolved_criterion}: "
+            f"{params} ({resolved_criterion} {score:.4f})")
+    params = prepare_algorithm_params(algorithm, dataset, params)
     params.pop("random_state", None)
     return algorithm, params
 
@@ -377,6 +449,7 @@ def run_dimensionality_analysis(
     best_configs: pd.DataFrame | None = None,
     seeds: Sequence[int] = DEFAULT_SEEDS,
     isomap_neighbors: int = 10,
+    criterion: str | None = None,
     log: Callable[[str], None] | None = print,
 ) -> dict[str, Any]:
     """Run the whole PCA/Isomap analysis for one data set; returns a JSON-friendly summary."""
@@ -395,7 +468,9 @@ def run_dimensionality_analysis(
         _plot_original_data(visualizer, dataset, out_dir)
     pca, Z, pca_summary = _pca_analysis(dataset, variance, visualizer, out_dir, log)
 
-    algorithm, params = _resolve_clustering(dataset, algorithm, params, best_configs, log)
+    algorithm, params = _resolve_clustering(
+        dataset, algorithm, params, best_configs, log, criterion=criterion
+    )
     comparison, labelings = compare_spaces(dataset, algorithm, params, Z, seeds)
     comparison.insert(0, "algorithm", algorithm)
     comparison.insert(1, "params", json.dumps(params))

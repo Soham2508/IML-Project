@@ -73,6 +73,53 @@ class RunFollowupTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 followup.run_followup(tmp, stages=["nope"])
 
+    def test_load_best_config_and_fallback(self) -> None:
+        saved_sweep = followup.SWEEP
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                followup.SWEEP = Path(tmp)
+                self.assertIsNone(followup._load_best_config("cmc", "kmeans"))
+                cdir = Path(tmp) / "cmc" / "clustering"
+                cdir.mkdir(parents=True)
+                pd.DataFrame([
+                    {"algorithm": "kmeans", "config_id": '{"metric": "sqeuclidean", "n_clusters": 4}'}
+                ]).to_csv(cdir / "best_configurations.csv", index=False)
+                self.assertEqual(
+                    followup._load_best_config("cmc", "kmeans"),
+                    {"metric": "sqeuclidean", "n_clusters": 4},
+                )
+                self.assertIsNone(followup._load_best_config("cmc", "dbscan"))
+            finally:
+                followup.SWEEP = saved_sweep
+
+    def test_birch_rerun_handles_missing_sweep_rows(self) -> None:
+        saved = (followup.SWEEP, followup.OUT, followup.DATA_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                followup.SWEEP = Path(tmp)
+                followup.OUT = Path(tmp) / "followup"
+                followup.DATA_ROOT = "data"
+                gdir = Path(tmp) / "grid" / "clustering"
+                gdir.mkdir(parents=True)
+                pd.DataFrame(
+                    columns=[
+                        "algorithm",
+                        "param_threshold",
+                        "param_n_clusters",
+                        "param_branching_factor",
+                        "ari_mean",
+                        "purity_mean",
+                        "silhouette_mean",
+                    ]
+                ).to_csv(gdir / "aggregated_results.csv", index=False)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    followup.stage_birch_rerun()
+                rerun = pd.read_csv(followup.OUT / "birch_threshold005_rerun.csv")
+                self.assertEqual(len(rerun), 3)
+                self.assertTrue(rerun["ari_main_sweep"].isna().all())
+            finally:
+                followup.SWEEP, followup.OUT, followup.DATA_ROOT = saved
+
 
 if __name__ == "__main__":
     unittest.main()
