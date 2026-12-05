@@ -3,10 +3,10 @@
 
 \subsection{Covariance-Matrix \alg{PCA} Methodology and Mathematical Diagnostics}
 
-Principal Component Analysis~\citep{pearson1901pca} was implemented from scratch via direct eigendecomposition of the sample covariance matrix (without external PCA libraries). Given the standardized numeric feature matrix $\mathbf{X} \in [0,1]^{n \times d}$ without class labels, the procedure consists of four stages:
+Principal Component Analysis~\citep{pearson1901pca} was implemented from scratch via direct eigendecomposition of the sample covariance matrix (without external PCA libraries). Given the preprocessed numerical feature matrix $\mathbf{X} \in [0,1]^{n \times d}$ (including encoded categorical predictors but excluding class labels), the procedure consists of four stages:
 \begin{itemize}
   \item \textbf{Centering and covariance estimation:} Compute the $d$-dimensional feature mean $\boldsymbol{\mu} = \frac{1}{n}\sum_i \mathbf{x}_i$ and the $d \times d$ sample covariance matrix $\boldsymbol{\Sigma} = \frac{1}{n-1}(\mathbf{X}-\boldsymbol{\mu})^\top(\mathbf{X}-\boldsymbol{\mu})$.
-  \item \textbf{Eigendecomposition and component selection:} Compute exact real eigenvalues and orthonormal eigenvectors of symmetric $\boldsymbol{\Sigma}$ via \code{numpy.linalg.eigh} (canonicalizing each eigenvector's sign so its largest-magnitude entry is positive for determinism), order them by decreasing eigenvalue $\lambda_1 \ge \dots \ge \lambda_d$, and retain the smallest $k$ achieving $90\%$ cumulative explained variance ($\sum_{j=1}^k \lambda_j / \sum_{j=1}^d \lambda_j \ge 0.90$) to form the $d \times k$ projection matrix $\mathbf{W}$.
+  \item \textbf{Eigendecomposition and component selection:} Numerically compute real eigenvalues and orthonormal eigenvectors of symmetric $\boldsymbol{\Sigma}$ via \code{numpy.linalg.eigh} (canonicalizing each eigenvector's sign so its largest-magnitude entry is positive for determinism), order them by decreasing eigenvalue $\lambda_1 \ge \dots \ge \lambda_d$, and retain the smallest $k$ achieving $90\%$ cumulative explained variance ($\sum_{j=1}^k \lambda_j / \sum_{j=1}^d \lambda_j \ge 0.90$) to form the $d \times k$ projection matrix $\mathbf{W}$.
   \item \textbf{Subspace projection:} Map observations into the reduced orthogonal subspace via $\mathbf{Z} = (\mathbf{X}-\boldsymbol{\mu})\mathbf{W}$.
   \item \textbf{Reconstruction and error analysis:} Reconstruct $\hat{\mathbf{X}} = \mathbf{Z}\mathbf{W}^\top + \boldsymbol{\mu}$ and evaluate mean squared reconstruction error $\frac{1}{nd}\|\mathbf{X}-\hat{\mathbf{X}}\|_F^2$ alongside rounding recovery on $0/1$ categorical columns.
 \end{itemize}
@@ -17,16 +17,20 @@ Table~\ref{tab:pca_diagnostics} summarizes the resulting \alg{PCA} diagnostics a
   \centering
   \caption{Summary of covariance-matrix \alg{PCA} diagnostics across all three datasets at the $90\%$ cumulative explained-variance threshold.}
   \label{tab:pca_diagnostics}
+  \begingroup
   \scriptsize
-  \begin{tabularx}{\linewidth}{@{}l c c c c c X@{}}
+  \setlength{\tabcolsep}{3pt}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\linewidth}{@{}l c c c c c >{\raggedright\arraybackslash}X@{}}
     \toprule
-    \textbf{Dataset} & $d \to k$ & \textbf{Red.\ (\%)} & \textbf{Ret.\ Var.} & \textbf{Recon.\ MSE} & \textbf{0/1 Rec.} & \textbf{Top Eigenvalues $\lambda_1,\lambda_2,\lambda_3$ (Var.\ Ratio) \& Rank Note} \\
+    \textbf{Dataset} & $d \to k$ & \textbf{Red.\ (\%)} & \textbf{Ret.\ Var.} & \textbf{Recon.\ MSE} & \textbf{0/1 Rec.} & \textbf{Top eigenvalues / rank note} \\
     \midrule
-    \code{cmc} & $12 \to 7$ & $41.7\%$ & 91.76\% & 0.00983 & 99.66\% & $0.4083\,(28.5\%)$, $0.3133\,(21.9\%)$, $0.1918\,(13.4\%)$; $\lambda_{12}=0$ (1 one-hot sum constraint $\Rightarrow$ rank~11). \\
-    \code{TAO-Grid} & $2 \to 2$ & $0.0\%$ & 100.0\% & $7.5{\times}10^{-35}$ & --- & $0.0611\,(50.0\%)$, $0.0611\,(50.0\%)$; $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, $\boldsymbol{\mu}=(0.5,0.5)$ (isotropic 2D grid). \\
-    \code{Heart-Statlog} & $22 \to 10$ & $54.5\%$ & 91.62\% & 0.01167 & 99.58\% & $0.8120\,(26.4\%)$, $0.4983\,(16.2\%)$, $0.3706\,(12.1\%)$; $\lambda_{19..22}=0$ (4 one-hot sum constraints $\Rightarrow$ rank~18). \\
+    \code{cmc} & $12 \to 7$ & $41.7\%$ & 91.76\% & 0.00983 & 99.66\% & $0.4083\,(28.5\%)$, $0.3133\,(21.9\%)$, $0.1918\,(13.4\%)$.\par $\lambda_{12}=0$ (one-hot constraint; rank~11). \\
+    \code{TAO-Grid} & $2 \to 2$ & $0.0\%$ & 100.0\% & $7.5{\times}10^{-35}$ & --- & $0.0611\,(50.0\%)$, $0.0611\,(50.0\%)$.\par Isotropic 2D grid; $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, $\boldsymbol{\mu}=(0.5,0.5)$. \\
+    \code{Heart-Statlog} & $22 \to 10$ & $54.5\%$ & 91.62\% & 0.01167 & 99.58\% & $0.8120\,(26.4\%)$, $0.4983\,(16.2\%)$, $0.3706\,(12.1\%)$.\par $\lambda_{19},\ldots,\lambda_{22}=0$ (4 one-hot constraints; rank~18). \\
     \bottomrule
   \end{tabularx}
+  \endgroup
 \end{table}
 
 \begin{figure}[htbp]
@@ -50,8 +54,8 @@ Table~\ref{tab:pca_diagnostics} summarizes the resulting \alg{PCA} diagnostics a
 \paragraph{Mathematical structure revealed by \alg{PCA}.}
 Inspecting the exact covariance matrices and eigenvectors yields three concrete insights:
 \begin{enumerate}
-  \item \textbf{Exact zero eigenvalues from one-hot simplex constraints:} On \code{cmc}, the 12th eigenvalue is identically $0.0000$ with eigenvector $[0,\dots,0,0.5,0.5,0.5,0.5,0,0]^\top$ on \code{hoccupation=1..4}, reflecting $\sum_{l=1}^4 \mathbb{I}[\text{hocc}=l]=1$. Likewise, \code{Heart-Statlog} has four exact zero eigenvalues ($\lambda_{19}=\dots=\lambda_{22}=0$) corresponding to the four multi-level one-hot attributes (\code{chest}, \code{resting\_ecg}, \code{slope}, \code{thal}). Thus, \alg{PCA} achieves substantial lossless + near-lossless compression: $12 \to 7$ features ($-41.7\%$) on \code{cmc} and $22 \to 10$ features ($-54.5\%$) on \code{Heart-Statlog}.
-  \item \textbf{Isotropy of \code{TAO-Grid}:} On \code{TAO-Grid}, $\boldsymbol{\mu}=(0.5000,0.5000)^\top$ and $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, giving equal eigenvalues $\lambda_1=\lambda_2=0.0611$ ($50\%$ variance each) and identity projection $\mathbf{W}=\mathbf{I}_2$. Consequently, \code{TAO-Grid} \emph{cannot} be reduced below $k=2$ without discarding $50\%$ of its spatial variance (raising MSE from $0$ to $0.0305$).
+  \item \textbf{Exact zero eigenvalues from one-hot simplex constraints:} On \code{cmc}, the 12th eigenvalue is identically $0.0000$ with eigenvector $[0,\dots,0,0.5,0.5,0.5,0.5,0,0]^\top$ on \code{hoccupation=1..4}, reflecting $\sum_{l=1}^4 \mathbb{I}[\text{hocc}=l]=1$. Likewise, \code{Heart-Statlog} has four exact zero eigenvalues ($\lambda_{19}=\dots=\lambda_{22}=0$) corresponding to the four multi-level one-hot attributes (\code{chest}, \code{resting\_ecg}, \code{slope}, \code{thal}). The zero eigenvalues identify redundant encoded coordinates that can be removed without reconstruction loss; retaining only 7 and 10 components, respectively, also discards nonzero-variance directions, as reflected by the MSE values in Table~\ref{tab:pca_diagnostics}.
+  \item \textbf{Isotropy of \code{TAO-Grid}:} On \code{TAO-Grid}, $\boldsymbol{\mu}=(0.5000,0.5000)^\top$ and $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, giving equal eigenvalues $\lambda_1=\lambda_2=0.0611$ ($50\%$ variance each) and a full two-dimensional orthogonal projection (not necessarily the identity, because the eigenbasis is non-unique when eigenvalues are tied). Consequently, \code{TAO-Grid} \emph{cannot} be reduced to one component while retaining at least $90\%$ of its variance; one component retains only $50\%$ (raising MSE from $0$ to $0.0305$).
   \item \textbf{Limitations of reconstructing encoded categorical attributes:} Although rounding reconstructed $0/1$ entries recovers $99.66\%$ of indicators on \code{cmc} and $99.58\%$ on \code{Heart-Statlog}, linear reconstruction $\hat{\mathbf{X}} = \mathbf{Z}\mathbf{W}^\top + \boldsymbol{\mu}$ produces continuous values outside $\{0,1\}$ (e.g., $\hat{x}=0.37$ or $-0.04$ for a one-hot level) and no longer guarantees that mutually exclusive levels of one attribute contain exactly one ``1''. Hence, reconstructed categorical coordinates must be interpreted only as continuous linear approximations (requiring per-attribute argmax/thresholding to map back to valid categories), not as directly observed categories.
 \end{enumerate}
 
@@ -63,7 +67,8 @@ To assess the impact of dimensionality reduction on downstream clustering, we co
   \centering
   \caption{Clustering quality, efficiency, stability, and partition agreement on original vs.\ \alg{PCA}-reduced data (10 seeds, $\text{mean} \pm \text{std}$). ``Sil.\ (Orig)'' evaluates both clusterings in the shared original space $\mathbf{X}$; ``Sil.\ (Own)'' evaluates in the space seen by the clusterer.}
   \label{tab:orig_vs_pca}
-  \setlength{\tabcolsep}{3.5pt}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.3}
   \resizebox{\linewidth}{!}{%
   \begin{tabular}{@{}ll c c c c c c c@{}}
     \toprule
@@ -87,13 +92,15 @@ To assess the impact of dimensionality reduction on downstream clustering, we co
 
 Examining the four evaluation dimensions in Table~\ref{tab:orig_vs_pca}:
 \begin{itemize}
-  \item \textbf{Clustering quality:} \alg{PCA} preserves clustering quality completely on \code{cmc} ($\text{Sil}=0.3588$ vs.\ $0.3589$, agreement $\text{ARI}=0.9830$) and \emph{marginally improves} both internal and external quality on \code{Heart-Statlog} ($\text{ARI}=0.3058$ vs.\ $0.3011$, Purity $76.4\%$ vs.\ $76.2\%$, DBI $2.008$ vs.\ $2.010$) by filtering out $8.4\%$ low-variance noise while retaining $91.6\%$ of the signal. Note that own-space Silhouette increases artificially ($0.394$ on \code{cmc}, $0.204$ on \code{Heart-Statlog}) simply because dropping trailing variance shrinks intra-cluster radii.
-  \item \textbf{Computational efficiency:} On \code{Heart-Statlog} ($54.5\%$ feature reduction), \alg{K-Means++} runtime drops by \textbf{45.0\%} ($7.43\text{ ms} \to 4.08\text{ ms}$). On \code{cmc}, although each iteration is cheaper in 7D than 12D, slightly more iterations on some seeds keep mean runtime virtually unchanged ($30.48\text{ ms}$). On \code{TAO-Grid}, no features are removed ($2 \to 2$), so runtime is unchanged.
-  \item \textbf{Stability:} Removing noisy minor components improves seed-to-seed consistency on \emph{both} reducible datasets: pairwise stability ARI rises from $0.7729 \to 0.7871$ on \code{cmc} and substantially from $0.5419 \to 0.6218$ ($+0.080$) on \code{Heart-Statlog}.
+  \item \textbf{Clustering quality:} \alg{PCA} largely preserves measured clustering quality on \code{cmc} ($\text{Sil}=0.3588$ vs.\ $0.3589$, agreement $\text{ARI}=0.9830$) and shows small descriptive improvements in external agreement on \code{Heart-Statlog} ($\text{ARI}=0.3058$ vs.\ $0.3011$, Purity $76.4\%$ vs.\ $76.2\%$) and in the internal Davies--Bouldin index (DBI $2.008$ vs.\ $2.010$; lower is better) while retaining $91.6\%$ of the total variance. The discarded $8.4\%$ is lower-variance information, not necessarily noise. Own-space Silhouette rises ($0.394$ on \code{cmc}, $0.204$ on \code{Heart-Statlog}), but distances change after projection; therefore, these scores are not directly comparable across spaces. Shared-original-space scores provide the controlled comparison.
+  \item \textbf{Computational efficiency:} On \code{Heart-Statlog} ($54.5\%$ feature reduction), \alg{K-Means++} runtime drops by \textbf{45.0\%} ($7.43\text{ ms} \to 4.08\text{ ms}$). On \code{cmc}, although each iteration is cheaper in 7D than 12D, slightly more iterations on some seeds keep mean runtime virtually unchanged ($30.48\text{ ms}$). On \code{TAO-Grid}, no features are removed ($2 \to 2$); the measured means differ slightly ($196.61$ vs.\ $198.70$ ms), without evidence of a meaningful speedup.
+  \item \textbf{Stability:} Observed seed-to-seed consistency is higher after \alg{PCA} on both reducible datasets: pairwise stability ARI rises from $0.7729 \to 0.7871$ on \code{cmc} and substantially from $0.5419 \to 0.6218$ ($+0.080$) on \code{Heart-Statlog}.
   \item \textbf{Interpretability trade-off:} The primary cost of \alg{PCA} is reduced direct interpretability: centroids in principal-component space are linear combinations of all original numeric and one-hot features (e.g., PC1 on \code{cmc} mixes \code{hoccupation=3} ($+0.66$), \code{hoccupation=1} ($-0.56$), and \code{weducation} ($-0.31$)), whereas original-space centroids and especially \alg{K-Prototypes}' native modes can be read directly in domain units.
 \end{itemize}
 
 \subsection{Low-Dimensional Visualization: \alg{PCA} vs.\ \alg{Isomap}}
+
+Visualizations were generated with Matplotlib using consistent class and cluster labels across projections. These two-dimensional views support qualitative inspection but do not by themselves establish clustering quality in the original feature space.
 
 We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifold.Isomap}~\citep{tenenbaum2000isomap} ($n_{\text{neighbors}}=10$ for figures, plus a sensitivity sweep over $n_{\text{neighbors}} \in \{5,10,20,40\}$ in Table~\ref{tab:isomap_sweep}). Figures~\ref{fig:vis_cmc}, \ref{fig:vis_grid}, and \ref{fig:vis_heart} present the original data, ground-truth classes, and best clusterings with and without \alg{PCA} reduction in both embeddings.
 
@@ -118,6 +125,12 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
   }
 \end{table}
 
+\paragraph{Comparative insights: \alg{PCA} vs.\ \alg{Isomap}.}
+\begin{itemize}
+  \item \textbf{Value over raw feature plots:} On mixed datasets (\code{cmc} and \code{Heart-Statlog}), plotting two raw top-variance features collapses all points onto binary corners (Figures~\ref{fig:vis_cmc}a, \ref{fig:vis_heart}a). Both embeddings make overlap and partial separation easier to inspect: on \code{cmc}, clusters do not align closely with all three known classes, while \code{Heart-Statlog} shows some class separation along the leading projected direction. The reported clustering metrics, rather than the projections alone, support these observations.
+  \item \textbf{Similarities and differences:} On flat Euclidean geometry (\code{TAO-Grid}), \alg{PCA} and \alg{Isomap} produce similar overall two-dimensional arrangements with some geometric distortion (Figure~\ref{fig:vis_grid}). On mixed-type categorical/numeric manifolds (\code{cmc}, \code{Heart-Statlog}), \alg{PCA} captures linear variance and permits a direct inverse transformation, while \alg{Isomap} uses neighborhood-graph geodesic distances to form a nonlinear embedding. In the integrated run, recorded \alg{PCA} fit times were $0.42$ ms on \code{cmc}, $0.20$ ms on \code{TAO-Grid}, and $0.35$ ms on \code{Heart-Statlog}; measured \alg{Isomap} times across the neighborhood sweep ranged from $28$ to $1{,}112$ ms (Table~\ref{tab:isomap_sweep}). Thus \alg{PCA} was substantially faster in these recorded runs, although these timings are not a repeated, controlled benchmarking study. At $n_{\text{neighbors}}=5$ on \code{cmc}, the initial neighborhood graph has five disconnected components, which scikit-learn attempts to connect during fitting. Increasing the neighborhood size reduces the reported reconstruction error within the tested sweep, but this alone does not establish improved class separation or downstream clustering.
+\end{itemize}
+
 \begin{figure}[htbp]
   \centering
   \begin{subfigure}[b]{0.31\linewidth}
@@ -137,7 +150,7 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
     \includegraphics[width=\linewidth]{cmc/pca_vs_isomap_clusters_pca.png}
     \caption{\alg{K-Means} ($K{=}3$) on PCA 7D data}
   \end{subfigure}
-  \caption{Visualization study on \code{cmc}. (a)~Plotting the two highest-variance encoded attributes (\code{hoccupation=3} vs.\ \code{hoccupation=1}) collapses points onto three binary corners. (b)~Both \alg{PCA} (50.3\% variance in 2D) and \alg{Isomap} unfold three clear socio-demographic lobes, revealing why true classes overlap heavily inside every lobe. (c)--(d)~\alg{K-Means} clusters on 12D and 7D PCA data align almost identically (agreement ARI $0.983$) with the three visual lobes.}
+  \caption{Visualization study on \code{cmc}. (a)~Plotting the two highest-variance encoded attributes (\code{hoccupation=3} vs.\ \code{hoccupation=1}) places points at three binary corners. (b)~The first two \alg{PCA} components retain 50.3\% of the variance and reveal three elongated groups; \alg{Isomap} produces several more separated, approximately linear structures. All three ground-truth classes overlap substantially in both embeddings, so the visible geometric groups should not be equated with the known classes. (c)--(d)~\alg{K-Means} partitions trained on the original 12D and PCA 7D data have high agreement (ARI $0.983$); the visualizations illustrate these partitions rather than establish their quality by themselves.}
   \label{fig:vis_cmc}
 \end{figure}
 
@@ -151,7 +164,7 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
     \includegraphics[width=\linewidth]{grid/pca_vs_isomap_clusters_original.png}
     \caption{\alg{K-Prototypes} ($K{=}3$) clusters (identical to PCA 2D)}
   \end{subfigure}
-  \caption{Visualization study on \code{TAO-Grid}. Because the dataset already lies on a flat 2D square lattice, \alg{PCA} reproduces the exact coordinates (MSE $=0$) and \alg{Isomap} recovers an almost identical isometric grid (reconstruction error $0.0081$). Both plots reveal the nonlinear diagonal/S-shaped class boundary in (a), explaining why 3 convex Voronoi cells in (b) achieve $78.6\%$ purity but miss the exact binary boundary.}
+  \caption{Visualization study on \code{TAO-Grid}. The data already have two features, so \alg{PCA} retains both components and reconstructs the original coordinates to numerical precision (MSE $\approx 0$). \alg{Isomap} with $n_{\text{neighbors}}=10$ produces a similar overall two-dimensional arrangement with some geometric distortion (reconstruction error $0.0081$), not a demonstrated exact isometry. The nonlinear class pattern in (a) is visible in both embeddings; the $K=3$ prototype clustering in (b) achieves $78.6\%$ purity but does not reproduce the true binary boundary exactly.}
   \label{fig:vis_grid}
 \end{figure}
 
@@ -174,12 +187,9 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
     \includegraphics[width=\linewidth]{heart-statlog/pca_vs_isomap_clusters_pca.png}
     \caption{\alg{K-Means++} ($K{=}2$) on PCA 10D data}
   \end{subfigure}
-  \caption{Visualization study on \code{Heart-Statlog}. (a)~Raw binary indicators collapse all 270 patients onto four corners. (b)~Both \alg{PCA} (42.6\% variance in 2D) and \alg{Isomap} separate \code{absent} (left/bottom) from \code{present} (right/top) patients along PC1/Dim~1, with \alg{Isomap} accentuating curved local neighborhoods across the discrete categorical subspace. (c)--(d)~\alg{K-Means++} ($K=2$) on original 22D and PCA 10D data closely tracks this primary clinical axis (agreement ARI $0.739$, ARI vs.\ truth $\approx 0.30$--$0.31$).}
+  \caption{Visualization study on \code{Heart-Statlog}. (a)~Plotting two raw binary indicators places observations at discrete coordinates with overlapping classes. (b)~The first two \alg{PCA} components retain approximately 42.6\% of total variance and show partial class separation, with \code{present} more frequent toward the left and \code{absent} toward the right, but substantial overlap remains. \alg{Isomap} produces a different nonlinear arrangement without clean separation of the two classes. (c)--(d)~\alg{K-Means++} ($K=2$) on the original 22D and PCA 10D data yields moderately similar partitions (agreement ARI $0.739$; ARI against the true labels approximately $0.30$--$0.31$).}
   \label{fig:vis_heart}
 \end{figure}
 
-\paragraph{Comparative insights: \alg{PCA} vs.\ \alg{Isomap}.}
-\begin{itemize}
-  \item \textbf{Value over raw feature plots:} On mixed datasets (\code{cmc} and \code{Heart-Statlog}), plotting two raw top-variance features collapses all points onto binary corners (Figures~\ref{fig:vis_cmc}a, \ref{fig:vis_heart}a). Both \alg{PCA} and \alg{Isomap} unlock genuine structural insight: they immediately explain \emph{why} \code{cmc} produces high-Silhouette clusters with low ARI (three tight demographic lobes each containing all three classes) and \emph{why} $K=2$ succeeds on \code{Heart-Statlog} (the two clinical classes separate predominantly along the first principal axis).
-  \item \textbf{Similarities and differences:} On flat Euclidean geometry (\code{TAO-Grid}), \alg{PCA} and \alg{Isomap} agree almost exactly (Figure~\ref{fig:vis_grid}). On mixed-type categorical/numeric manifolds (\code{cmc}, \code{Heart-Statlog}), \alg{PCA} preserves global linear variance cleanly in $<0.5\text{ ms}$ with exact analytical inverse transform, whereas \alg{Isomap} captures curved geodesic neighborhoods at $100\times$--$2{,}000\times$ higher runtime ($32$--$1{,}112\text{ ms}$, Table~\ref{tab:isomap_sweep}) and requires tuning $n_{\text{neighbors}}$ carefully: too small ($n_{\text{neighbors}}=5$ on \code{cmc}) disconnects the graph into 5 components, while larger $n_{\text{neighbors}}$ ($20$--$40$) reduces reconstruction error monotonically by smoothing shortcuts toward Euclidean MDS.
-\end{itemize}
+
+\clearpage % Keep Section 5 visualization figures before Section 6.
