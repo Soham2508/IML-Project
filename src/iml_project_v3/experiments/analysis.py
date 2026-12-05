@@ -97,7 +97,7 @@ def criterion_comparison(
         if best.empty:
             continue
         overall = (
-            best.sort_values([column, "config_id"], ascending=[not higher_is_better, True])
+            best.sort_values([column, "algorithm", "config_id"], ascending=[not higher_is_better, True, True])
             .groupby("dataset", sort=False).head(1)
             .assign(scope="overall")
         )

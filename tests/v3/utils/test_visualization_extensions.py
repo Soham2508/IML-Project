@@ -71,6 +71,12 @@ class ConfusionAndCurvePlotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.viz.plot_curves([1, 2], {"A": [1.0]}, "x", "y", self.dir / "a.png", "t")
 
+    def test_curves_reject_bad_ylim(self) -> None:
+        for ylim in [(0.0,), (0.0, 1.0, 2.0), (0.0, np.inf), (np.nan, 1.0)]:
+            with self.subTest(ylim=ylim), self.assertRaises(ValueError):
+                self.viz.plot_curves([1, 2], {"A": [1.0, 2.0]}, "x", "y", self.dir / "y.png", "t",
+                                     ylim=ylim)
+
 
 if __name__ == "__main__":
     unittest.main()

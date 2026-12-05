@@ -37,21 +37,21 @@ from iml_project_v3.utils.validation import (
     check_non_empty_str,
 )
 
-__all__ = ["DEFAULT_DPI", "ClusteringVisualizer"]
+__all__ = ["DEFAULT_DPI", "ClusteringVisualizer", "cluster_color_map", "scatter_labeled"]
 
 DEFAULT_DPI = 300
 _NOISE_COLOR = "gray"
 _NOISE_MARKER = "x"
 
 
-def _cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
+def cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
     """Map every non-noise label consistently to a colour in ``tab20``."""
     regular = [label for label in unique_labels if not is_noise_label(label)]
     cmap = matplotlib.colormaps["tab20"]
     return {label: cmap(index % 20) for index, label in enumerate(regular)}
 
 
-def _scatter_labeled(
+def scatter_labeled(
     ax: Axes,
     embedding: npt.NDArray[np.float64],
     labels: npt.NDArray[Any],
@@ -193,11 +193,11 @@ class ClusteringVisualizer:
         out_path = _validate_save_path(save_path)
 
         unique_labels = unique_labels_ordered(labels_arr)
-        color_map = _cluster_color_map(unique_labels)
+        color_map = cluster_color_map(unique_labels)
 
         with _figure_canvas((8, 6), out_path, dpi=self.dpi, bbox_inches="tight") as fig:
             ax = fig.subplots()
-            _scatter_labeled(ax, X_arr, labels_arr, unique_labels, color_map)
+            scatter_labeled(ax, X_arr, labels_arr, unique_labels, color_map)
             ax.set_title(title)
             ax.set_xlabel(x_label)
             ax.set_ylabel(y_label)
@@ -333,14 +333,14 @@ class ClusteringVisualizer:
         out_path = _validate_save_path(save_path)
 
         unique_labels = unique_labels_ordered(labels_arr)
-        color_map = _cluster_color_map(unique_labels)
+        color_map = cluster_color_map(unique_labels)
 
         with _figure_canvas((14, 6), out_path, dpi=self.dpi, bbox_inches="tight") as fig:
             axes = fig.subplots(1, 2)
             for ax, embedding, panel_title in zip(
                 axes, (original_arr, reduced_arr), (original_title, reduced_title)
             ):
-                _scatter_labeled(ax, embedding, labels_arr, unique_labels, color_map)
+                scatter_labeled(ax, embedding, labels_arr, unique_labels, color_map)
                 ax.set_title(panel_title)
                 ax.set_xlabel("Component 1")
                 ax.set_ylabel("Component 2")
@@ -413,6 +413,11 @@ class ClusteringVisualizer:
         """
         out_path = _validate_save_path(save_path)
         x = as_1d_float_array(x_values, "x_values")
+        if ylim is not None:
+            ylim_values = as_1d_float_array(ylim, "ylim")
+            if ylim_values.size != 2:
+                raise ValueError(f"ylim must have 2 values (bottom, top), got {ylim_values.size}.")
+            ylim = (float(ylim_values[0]), float(ylim_values[1]))
         if not curves:
             raise ValueError("curves cannot be empty.")
         check_non_empty_str("x_label", x_label)

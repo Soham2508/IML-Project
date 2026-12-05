@@ -40,7 +40,7 @@ from iml_project_v3.utils.preprocessing import (
     PreparedDataset,
     prepare_dataset,
 )
-from iml_project_v3.utils.visualization import _cluster_color_map, _scatter_labeled
+from iml_project_v3.utils.visualization import cluster_color_map, scatter_labeled
 
 __all__ = ["DEFAULT_KERNELS", "compare_pca_variants", "main", "run_pca_comparison"]
 
@@ -86,10 +86,10 @@ def _plot_variants_2d(
     axes = np.atleast_1d(fig.subplots(nrows, ncols)).ravel()
 
     unique_labels = unique_labels_ordered(labels)
-    color_map = _cluster_color_map(unique_labels)
+    color_map = cluster_color_map(unique_labels)
     for ax, name in zip(axes, names):
         emb = embeddings[name]
-        _scatter_labeled(ax, emb[:, :2], labels, unique_labels, color_map)
+        scatter_labeled(ax, emb[:, :2], labels, unique_labels, color_map)
         ax.set_title(name, fontsize=10)
         ax.set_xlabel("Comp 1")
         ax.set_ylabel("Comp 2")

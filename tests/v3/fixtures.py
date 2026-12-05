@@ -80,7 +80,7 @@ class ToyDatasetTestCase(unittest.TestCase):
 
 def imported_modules(module: ModuleType) -> set[str]:
     """Full dotted names of every module ``module`` imports (read from its source with ``ast``)."""
-    tree = ast.parse(Path(inspect.getfile(module)).read_text())
+    tree = ast.parse(Path(inspect.getfile(module)).read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
