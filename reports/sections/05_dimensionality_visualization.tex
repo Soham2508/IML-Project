@@ -1,7 +1,7 @@
 \section[Dimensionality Reduction and Visualization]{Dimensionality Reduction and Visualization (\alg{PCA} and \alg{Isomap})}
 \label{sec:dimred}
 
-Dimensionality reduction addresses two practical questions: whether correlated features can be compressed without degrading downstream clusters, and whether low-dimensional projections uncover geometric structure hidden in pairwise raw attributes. We implement covariance-matrix \alg{PCA}~\citep{pearson1901pca} from scratch, examine its matrix diagnostics, measure clustering impact on the reduced subspaces, compare 2D \alg{PCA} and \alg{Isomap}~\citep{tenenbaum2000isomap} embeddings, and benchmark our implementation against three scikit-learn variants.
+Dimensionality reduction addresses two practical questions: whether correlated features can be compressed without degrading downstream clusters, and whether low-dimensional projections uncover latent geometric structure hidden in pairwise raw attributes. We implement covariance-matrix \alg{PCA}~\citep{pearson1901pca} from scratch, examine its matrix diagnostics, measure clustering impact on the reduced subspaces, compare 2D \alg{PCA} and \alg{Isomap}~\citep{tenenbaum2000isomap} embeddings, and benchmark our implementation against three scikit-learn variants.
 
 \subsection{Covariance-Matrix \alg{PCA} and Structural Diagnostics}
 
@@ -75,7 +75,7 @@ We evaluate linear fidelity through overall mean squared reconstruction error, n
 
 The matrix diagnostics yield three practical takeaways:
 \begin{itemize}
-  \item \textbf{Substantial compression on mixed tables:} \alg{PCA} reduces dimensionality by 41.7\% on \code{cmc} ($12 \to 7$) and 54.5\% on \code{Heart-Statlog} ($22 \to 10$) while preserving over 91.6\% of variance and keeping numeric-only MSE low ($0.0155$ and $0.0206$). Zero eigenvalues ($\lambda_{12}=0$ on \code{cmc}; $\lambda_{19..22}=0$ on \code{Heart-Statlog}) reflect exact one-hot sum constraints that carry zero independent variance.
+  \item \textbf{Substantial compression on mixed tables:} \alg{PCA} reduces dimensionality by 41.7\% on \code{cmc} ($12 \to 7$) and 54.5\% on \code{Heart-Statlog} ($22 \to 10$) while still preserving over 91.6\% of variance and keeping numeric-only MSE low ($0.0155$ and $0.0206$). Zero eigenvalues ($\lambda_{12}=0$ on \code{cmc}; $\lambda_{19..22}=0$ on \code{Heart-Statlog}) reflect exact one-hot sum constraints that carry zero independent variance.
   \item \textbf{Projection without compression on \code{TAO-Grid}:} Because $(x,y)$ coordinates form an uncorrelated uniform grid ($\boldsymbol{\Sigma} = \text{diag}(0.0611, 0.0611)$), each component captures exactly 50\% of total variance. Retaining 90\% variance therefore keeps both components ($2 \to 2$), meaning \alg{PCA} acts strictly as a structural diagnostic and orthogonal coordinate basis rather than dimensionality compression; large-sample ($n > 1{,}000$) compression findings therefore rest on \code{cmc} ($n = 1{,}473$).
   \item \textbf{Continuous reconstruction of binary features:} Although rounding reconstructed binary columns recovers $>99.5\%$ of entries, linear projections produce continuous intermediate values rather than exact 0/1 indicators and require post-hoc argmax decoding to recover valid categories.
 \end{itemize}
@@ -120,7 +120,7 @@ To test whether compression preserves cluster structure while lowering computati
 
 \subsection{Visualizing Underlying Structure: Raw Features vs.\ \alg{PCA} vs.\ \alg{Isomap}}
 
-To test whether linear and geodesic projections reveal patterns invisible in raw two-feature scatter plots, Figures~\ref{fig:vis_cmc}--\ref{fig:vis_heart} pair the two highest-variance \emph{numeric} raw attributes against 2D \alg{PCA} and \alg{Isomap} embeddings ($n_{\text{neighbors}}=10$). Table~\ref{tab:isomap_sweep} quantifies \alg{Isomap}'s sensitivity to neighborhood size across $\{5, 10, 20, 40\}$.
+To test whether linear and geodesic projections expose patterns invisible in raw two-feature scatter plots, Figures~\ref{fig:vis_cmc}--\ref{fig:vis_heart} pair the two highest-variance \emph{numeric} raw attributes against 2D \alg{PCA} and \alg{Isomap} embeddings ($n_{\text{neighbors}}=10$). Table~\ref{tab:isomap_sweep} quantifies \alg{Isomap}'s sensitivity to neighborhood size across $\{5, 10, 20, 40\}$.
 
 \begin{table}[htbp]
   \centering
@@ -212,7 +212,7 @@ Comparing raw plots, \alg{PCA}, and \alg{Isomap} highlights three distinctions:
 \subsection{Comparison with Scikit-Learn \alg{PCA} Variants}
 \label{sec:pca_variants}
 
-To verify numerical accuracy and explore memory-bounded and nonlinear alternatives, we benchmarked our covariance \alg{PCA} against scikit-learn's \code{PCA}~\citep{pedregosa2011sklearn}, \code{IncrementalPCA}~\citep{sklearn_ipca}, and \code{KernelPCA}~\citep{scholkopf1998kpca} (linear, RBF, and polynomial kernels, with ridge pre-image inverse transforms) using identical component counts $k$ (Table~\ref{tab:pca_variants}). Because our implementation matches \code{sklearn.PCA} to machine precision, while \code{IncrementalPCA} closely approximates retained variance and pairwise geometry despite noticeable projection drift (Table~\ref{tab:pca_variants}), separate per-dataset scatter plots are omitted in favor of quantitative discrepancies.
+To verify numerical accuracy and explore memory-bounded and nonlinear alternatives, we benchmarked our covariance \alg{PCA} against scikit-learn's \code{PCA}~\citep{pedregosa2011sklearn}, \code{IncrementalPCA}~\citep{sklearn_ipca}, and \code{KernelPCA}~\citep{scholkopf1998kpca} (linear, RBF, and polynomial kernels, with ridge pre-image inverse transforms) using identical component counts $k$ (Table~\ref{tab:pca_variants}). Because our implementation matches \code{sklearn.PCA} to machine precision, while \code{IncrementalPCA} closely approximates retained variance and pairwise geometry despite noticeable projection drift (Table~\ref{tab:pca_variants}), separate per-dataset scatter plots are omitted in favor of numerical discrepancies.
 
 \begin{table}[htbp]
   \centering
@@ -256,6 +256,6 @@ To verify numerical accuracy and explore memory-bounded and nonlinear alternativ
 Three observations summarize the variant benchmark:
 \begin{itemize}
   \item \textbf{Machine-precision agreement with \code{sklearn.PCA}:} Our covariance \alg{PCA} matches \code{sklearn.\allowbreak decomposition.\allowbreak PCA} within $6.7{\times}10^{-16}$--$6.1{\times}10^{-14}$ on projections and eigenvalues, preserves identical variance and pairwise distance correlations ($0.977$--$1.000$), and runs $2\times$--$3\times$ faster ($0.45$--$1.01$~ms vs.\ $1.40$--$2.15$~ms) on these matrix sizes due to lower wrapper overhead.
-  \item \textbf{Streaming trade-off in \code{IncrementalPCA}:} Batch updates closely approximate total retained variance ($91.64\%$ vs.\ $91.76\%$ on \code{cmc}; $91.19\%$ vs.\ $91.62\%$ on \code{Heart-Statlog}) and pairwise geometry ($\text{corr.} \ge 0.977$), trading minor axis drift and $6\times$--$19\times$ higher small-data overhead for bounded-memory scalability on massive datasets.
+  \item \textbf{Streaming trade-off in \code{IncrementalPCA}:} Batch updates closely approximate total retained variance ($91.64\%$ vs.\ $91.76\%$ on \code{cmc}; $91.19\%$ vs.\ $91.62\%$ on \code{Heart-Statlog}) and pairwise geometry ($\text{corr.} \ge 0.977$), trading minor axis drift and $6\times$--$19\times$ higher small-data overhead for bounded-memory scalability on very large datasets.
   \item \textbf{Nonlinear kernels vs.\ runtime cost in \code{KernelPCA}:} Linear \code{KernelPCA} matches Own \alg{PCA} projections on \code{cmc} ($9.2{\times}10^{-15}$) and \code{Heart-Statlog} ($1.5{\times}10^{-14}$), and rotates equivalently within \code{TAO-Grid}'s tied 2D subspace ($\text{corr.}=1.0000$), while incurring substantial regularized pre-image reconstruction error because its inverse map uses ridge regression. RBF and polynomial kernels introduce curved nonlinear embeddings (evident from lower pairwise distance correlations of $0.951$--$0.972$ on mixed data), but cost $66$--$890$~ms ($66\times$--$1{,}980\times$ slower than Own \alg{PCA}) due to $O(n^2)$ Gram-matrix eigendecomposition.
 \end{itemize}

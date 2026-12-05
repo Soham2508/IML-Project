@@ -1,7 +1,7 @@
 \section{Algorithms, Implementation Decisions, and Experimental Setup}
 \label{sec:algorithms}
 
-All six clustering algorithms share a unified evaluation interface that records cluster assignments (with noise labeled $-1$), fuzzy memberships where applicable, and execution time. Across all datasets and configurations, the primary grid sweep executes 7{,}375 clustering runs spanning 1{,}543 hyperparameter settings (Table~\ref{tab:algorithms}).
+All six clustering algorithms share a common evaluation interface that records cluster assignments (with noise labeled $-1$), fuzzy memberships where applicable, and execution time. Across all datasets and configurations, the primary grid sweep executes 7{,}375 clustering runs spanning 1{,}543 hyperparameter settings (Table~\ref{tab:algorithms}).
 
 \begin{table}[htbp]
   \centering
@@ -49,7 +49,7 @@ All six clustering algorithms share a unified evaluation interface that records 
   \end{tabularx}
 \end{table}
 
-\subsection{Density-Based and Hierarchical Methods (\alg{DBSCAN} and \alg{BIRCH})}
+\subsection{Density-Based and Hierarchical Clustering Methods (\alg{DBSCAN} and \alg{BIRCH})}
 
 We benchmark \textbf{\alg{DBSCAN}}~\citep{ester1996dbscan} using \code{sklearn.cluster.DBSCAN}~\citep{pedregosa2011sklearn}. Because spatial trees (\code{kd\_tree} and \code{ball\_tree}) do not support cosine dissimilarity, cosine runs evaluate only \code{auto} and \code{brute}. Rather than hard-coding radii across disparate dimensions, candidate $\varepsilon$ values are drawn from quantiles of the sorted $k$-distance curve (240 configurations on \code{cmc} and \code{Heart-Statlog}; 100 on \code{TAO-Grid} due to tied lattice distances). Because our primary grid caps \code{minPts} at 20; below the classic heuristic $2d$~\citep{sander1998gdbscan,schubert2017dbscan} on \code{cmc} (24) and \code{Heart-Statlog} (44); we evaluate $2d$ separately in diagnostics.
 
@@ -61,7 +61,7 @@ Three structural properties govern \alg{BIRCH}'s behavior: (1)~\code{threshold} 
 
 Our \textbf{\alg{K-Means}}~\citep{lloyd1982kmeans,macqueen1967kmeans} implementation uses pure Python standard library routines. Initial centroids are sampled without replacement from distinct observations (MacQueen's second method) so duplicate profiles cannot collide initially. Empty clusters are resolved by reassigning the observation farthest from its centroid, preserving monotone objective descent, and iteration stops once assignments stabilize or after 300 iterations.
 
-Centroid updates are matched to the chosen distance metric so optimization remains well-posed: squared Euclidean updates use per-feature means (minimizing within-cluster SSE), whereas Manhattan ($L_1$) uses per-feature medians (\alg{K-Medians}~\citep{bradley1997kmedians}), minimizing absolute deviations and keeping binary/one-hot medians on exact $0/1$ hypercube corners. Our \textbf{\alg{K-Means++}}~\citep{arthur2007kmeanspp} implementation shares identical assignment, update, and stopping rules, isolating seeding effects. Specifically, squared Euclidean uses Arthur and Vassilvitskii's original $D^2$ proportional seeding (carrying theoretical approximation guarantees), whereas Manhattan uses our own metric-adapted $D^1$ proportional seeding heuristic, which mirrors the geometric spread intuition without automatically inheriting the $D^2$ approximation bound.
+Centroid updates are matched to the chosen distance metric so optimization remains well-posed: squared Euclidean updates use per-feature means (minimizing within-cluster SSE), whereas Manhattan ($L_1$) uses per-feature medians (\alg{K-Medians}~\citep{bradley1997kmedians}), minimizing absolute deviations and keeping binary/one-hot medians on exact $0/1$ hypercube corners. Our \textbf{\alg{K-Means++}}~\citep{arthur2007kmeanspp} implementation shares identical assignment, update, and stopping criteria, isolating seeding effects. Specifically, squared Euclidean uses Arthur and Vassilvitskii's original $D^2$ proportional seeding, whereas Manhattan uses our own metric-adapted $D^1$ proportional seeding heuristic, which resembles the geometric spread intuition without automatically inheriting the $D^2$ approximation bound.
 
 \subsection{\alg{K-Prototypes} and \alg{Fuzzy C-Means}}
 
@@ -81,7 +81,7 @@ updating centers $\mathbf{v}_j$ as $u_{ij}^m$-weighted averages and setting memb
 \subsection{Evaluation Protocol and Supplementary Diagnostics}
 \label{sec:eval_protocol}
 
-To evaluate both unsupervised cluster geometry and alignment with ground-truth structure, every experiment is scored with complementary metrics and model-selection guards:
+To measure both unsupervised cluster geometry and fit with ground-truth structure, every experiment is scored with complementary metrics and model-selection guards:
 \begin{itemize}
   \item \textbf{Internal validity and shared-space nuance:} Silhouette~\citep{rousseeuw1987silhouette} (higher better), Davies--Bouldin Index (DBI)~\citep{davies1979dbi} (lower better), and Calinski--Harabasz Index (CH)~\citep{calinski1974ch} (higher better) are all evaluated on the common scaled numeric matrix (augmented for \alg{FCM} by normalized Partition Coefficient and \alg{XB}). While scoring all methods in one shared numeric space makes geometric comparisons consistent, those indices do not directly evaluate \alg{K-Prototypes}' native mixed numeric--categorical objective; accordingly, common-space scores for \alg{K-Prototypes} are interpreted alongside its native mixed cost and external agreement.
   \item \textbf{External alignment:} Adjusted Rand Index (ARI)~\citep{rand1971rand,hubert1985ari}, cluster Purity (fraction of observations belonging to each cluster's majority true class), pairwise F-measure ($F_1$), and confusion matrices are evaluated against held-out classes, counting \alg{DBSCAN} noise ($-1$) as one predicted group. Pairwise $F_1$ treats every unordered pair of observations sharing both true class and predicted cluster as true positives ($TP$), defining pairwise precision $P = TP / \text{same-cluster pairs}$, pairwise recall $R = TP / \text{same-class pairs}$, and $F_1 = 2PR/(P+R)$. Stochastic algorithms run across 10 seeds (0--9), reported as $\text{mean} \pm \text{std}$.
