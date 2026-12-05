@@ -17,16 +17,20 @@ Table~\ref{tab:pca_diagnostics} summarizes the resulting \alg{PCA} diagnostics a
   \centering
   \caption{Summary of covariance-matrix \alg{PCA} diagnostics across all three datasets at the $90\%$ cumulative explained-variance threshold.}
   \label{tab:pca_diagnostics}
+  \begingroup
   \scriptsize
-  \begin{tabularx}{\linewidth}{@{}l c c c c c X@{}}
+  \setlength{\tabcolsep}{3pt}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabularx}{\linewidth}{@{}l c c c c c >{\raggedright\arraybackslash}X@{}}
     \toprule
-    \textbf{Dataset} & $d \to k$ & \textbf{Red.\ (\%)} & \textbf{Ret.\ Var.} & \textbf{Recon.\ MSE} & \textbf{0/1 Rec.} & \textbf{Top Eigenvalues $\lambda_1,\lambda_2,\lambda_3$ (Var.\ Ratio) \& Rank Note} \\
+    \textbf{Dataset} & $d \to k$ & \textbf{Red.\ (\%)} & \textbf{Ret.\ Var.} & \textbf{Recon.\ MSE} & \textbf{0/1 Rec.} & \textbf{Top eigenvalues / rank note} \\
     \midrule
-    \code{cmc} & $12 \to 7$ & $41.7\%$ & 91.76\% & 0.00983 & 99.66\% & $0.4083\,(28.5\%)$, $0.3133\,(21.9\%)$, $0.1918\,(13.4\%)$; $\lambda_{12}=0$ (1 one-hot sum constraint $\Rightarrow$ rank~11). \\
-    \code{TAO-Grid} & $2 \to 2$ & $0.0\%$ & 100.0\% & $7.5{\times}10^{-35}$ & --- & $0.0611\,(50.0\%)$, $0.0611\,(50.0\%)$; $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, $\boldsymbol{\mu}=(0.5,0.5)$ (isotropic 2D grid). \\
-    \code{Heart-Statlog} & $22 \to 10$ & $54.5\%$ & 91.62\% & 0.01167 & 99.58\% & $0.8120\,(26.4\%)$, $0.4983\,(16.2\%)$, $0.3706\,(12.1\%)$; $\lambda_{19..22}=0$ (4 one-hot sum constraints $\Rightarrow$ rank~18). \\
+    \code{cmc} & $12 \to 7$ & $41.7\%$ & 91.76\% & 0.00983 & 99.66\% & $0.4083\,(28.5\%)$, $0.3133\,(21.9\%)$, $0.1918\,(13.4\%)$.\par $\lambda_{12}=0$ (one-hot constraint; rank~11). \\
+    \code{TAO-Grid} & $2 \to 2$ & $0.0\%$ & 100.0\% & $7.5{\times}10^{-35}$ & --- & $0.0611\,(50.0\%)$, $0.0611\,(50.0\%)$.\par Isotropic 2D grid; $\boldsymbol{\Sigma}=\text{diag}(0.0611,0.0611)$, $\boldsymbol{\mu}=(0.5,0.5)$. \\
+    \code{Heart-Statlog} & $22 \to 10$ & $54.5\%$ & 91.62\% & 0.01167 & 99.58\% & $0.8120\,(26.4\%)$, $0.4983\,(16.2\%)$, $0.3706\,(12.1\%)$.\par $\lambda_{19},\ldots,\lambda_{22}=0$ (4 one-hot constraints; rank~18). \\
     \bottomrule
   \end{tabularx}
+  \endgroup
 \end{table}
 
 \begin{figure}[htbp]
@@ -63,7 +67,8 @@ To assess the impact of dimensionality reduction on downstream clustering, we co
   \centering
   \caption{Clustering quality, efficiency, stability, and partition agreement on original vs.\ \alg{PCA}-reduced data (10 seeds, $\text{mean} \pm \text{std}$). ``Sil.\ (Orig)'' evaluates both clusterings in the shared original space $\mathbf{X}$; ``Sil.\ (Own)'' evaluates in the space seen by the clusterer.}
   \label{tab:orig_vs_pca}
-  \setlength{\tabcolsep}{3.5pt}
+  \setlength{\tabcolsep}{5pt}
+  \renewcommand{\arraystretch}{1.3}
   \resizebox{\linewidth}{!}{%
   \begin{tabular}{@{}ll c c c c c c c@{}}
     \toprule
@@ -119,6 +124,12 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
   \end{tabular}%
   }
 \end{table}
+
+\paragraph{Comparative insights: \alg{PCA} vs.\ \alg{Isomap}.}
+\begin{itemize}
+  \item \textbf{Value over raw feature plots:} On mixed datasets (\code{cmc} and \code{Heart-Statlog}), plotting two raw top-variance features collapses all points onto binary corners (Figures~\ref{fig:vis_cmc}a, \ref{fig:vis_heart}a). Both embeddings make overlap and partial separation easier to inspect: on \code{cmc}, clusters do not align closely with all three known classes, while \code{Heart-Statlog} shows some class separation along the leading projected direction. The reported clustering metrics, rather than the projections alone, support these observations.
+  \item \textbf{Similarities and differences:} On flat Euclidean geometry (\code{TAO-Grid}), \alg{PCA} and \alg{Isomap} produce similar overall two-dimensional arrangements with some geometric distortion (Figure~\ref{fig:vis_grid}). On mixed-type categorical/numeric manifolds (\code{cmc}, \code{Heart-Statlog}), \alg{PCA} captures linear variance and permits a direct inverse transformation, while \alg{Isomap} uses neighborhood-graph geodesic distances to form a nonlinear embedding. In the integrated run, recorded \alg{PCA} fit times were $0.42$ ms on \code{cmc}, $0.20$ ms on \code{TAO-Grid}, and $0.35$ ms on \code{Heart-Statlog}; measured \alg{Isomap} times across the neighborhood sweep ranged from $28$ to $1{,}112$ ms (Table~\ref{tab:isomap_sweep}). Thus \alg{PCA} was substantially faster in these recorded runs, although these timings are not a repeated, controlled benchmarking study. At $n_{\text{neighbors}}=5$ on \code{cmc}, the initial neighborhood graph has five disconnected components, which scikit-learn attempts to connect during fitting. Increasing the neighborhood size reduces the reported reconstruction error within the tested sweep, but this alone does not establish improved class separation or downstream clustering.
+\end{itemize}
 
 \begin{figure}[htbp]
   \centering
@@ -180,8 +191,5 @@ We embedded each dataset in 2D using our own \alg{PCA} and \code{sklearn.manifol
   \label{fig:vis_heart}
 \end{figure}
 
-\paragraph{Comparative insights: \alg{PCA} vs.\ \alg{Isomap}.}
-\begin{itemize}
-  \item \textbf{Value over raw feature plots:} On mixed datasets (\code{cmc} and \code{Heart-Statlog}), plotting two raw top-variance features collapses all points onto binary corners (Figures~\ref{fig:vis_cmc}a, \ref{fig:vis_heart}a). Both embeddings make overlap and partial separation easier to inspect: on \code{cmc}, clusters do not align closely with all three known classes, while \code{Heart-Statlog} shows some class separation along the leading projected direction. The reported clustering metrics, rather than the projections alone, support these observations.
-  \item \textbf{Similarities and differences:} On flat Euclidean geometry (\code{TAO-Grid}), \alg{PCA} and \alg{Isomap} produce similar overall two-dimensional arrangements with some geometric distortion (Figure~\ref{fig:vis_grid}). On mixed-type categorical/numeric manifolds (\code{cmc}, \code{Heart-Statlog}), \alg{PCA} captures linear variance and permits a direct inverse transformation, while \alg{Isomap} uses neighborhood-graph geodesic distances to form a nonlinear embedding. In the integrated run, recorded \alg{PCA} fit times were $0.42$ ms on \code{cmc}, $0.20$ ms on \code{TAO-Grid}, and $0.35$ ms on \code{Heart-Statlog}; measured \alg{Isomap} times across the neighborhood sweep ranged from $28$ to $1{,}112$ ms (Table~\ref{tab:isomap_sweep}). Thus \alg{PCA} was substantially faster in these recorded runs, although these timings are not a repeated, controlled benchmarking study. At $n_{\text{neighbors}}=5$ on \code{cmc}, the initial neighborhood graph has five disconnected components, which scikit-learn attempts to connect during fitting. Increasing the neighborhood size reduces the reported reconstruction error within the tested sweep, but this alone does not establish improved class separation or downstream clustering.
-\end{itemize}
+
+\clearpage % Keep Section 5 visualization figures before Section 6.
