@@ -304,6 +304,23 @@ def stage_birch_params() -> None:
     print(save(pd.DataFrame(bf_rows), "birch_branching_factor").round(4).to_string())
 
 
+def stage_birch_rerun() -> None:
+    """Rerun BIRCH at threshold 0.05, K=2 on TAO-Grid and compare with the main sweep."""
+    D = data("grid")
+    main = sweep("grid")
+    main = main[(main.algorithm == "birch") & (main.param_threshold == 0.05) & (main.param_n_clusters == 2)]
+    rows = []
+    for bf in (10, 25, 50):
+        lab = BIRCHClusterer(threshold=0.05, branching_factor=bf, n_clusters=2).fit(D.X).get_result().labels
+        ev = EVAL.evaluate(D.X, lab, D.y).metrics
+        old = main[main.param_branching_factor == bf].iloc[0]
+        rows.append({"dataset": "grid", "threshold": 0.05, "K": 2, "branching_factor": bf,
+                     "ari_rerun": ev["ari"], "purity_rerun": ev["purity"], "silhouette_rerun": ev["silhouette"],
+                     "ari_main_sweep": old.ari_mean, "purity_main_sweep": old.purity_mean,
+                     "silhouette_main_sweep": old.silhouette_mean})
+    print(save(pd.DataFrame(rows), "birch_threshold005_rerun").round(4).to_string())
+
+
 def stage_birch_order(n_perm: int = 10) -> None:
     """Sensitivity of BIRCH to the presentation order of the rows."""
     picks = {"cmc": (0.2, 10, 4), "grid": (0.3, 10, 3), "heart-statlog": (0.2, 10, 8)}
@@ -383,8 +400,9 @@ def stage_kmeans_metric() -> None:
 
 
 def fcm_row(ds, D, params, seed):
-    res = FuzzyCMeansClusterer(random_state=seed, max_iter=params.pop("max_iter", MAX_ITER),
-                               **params).fit(D.X).get_result()
+    params = dict(params)
+    max_iter = params.pop("max_iter", MAX_ITER)
+    res = FuzzyCMeansClusterer(random_state=seed, max_iter=max_iter, **params).fit(D.X).get_result()
     U = res.memberships
     C = U.shape[1]
     ev = EVAL.evaluate(D.X, res.labels, D.y).metrics
@@ -518,9 +536,9 @@ def _time(fn, repeats=5):
 def stage_scaling() -> None:
     """Runtime vs n (log-log slope), vs d at fixed n, vs K at fixed n and d; per iteration where iterative."""
     best = {
-        "cmc": {"dbscan": dict(eps=0.412166, min_samples=20), "birch": dict(threshold=0.2, branching_factor=10, n_clusters=4), "K": 3},
-        "grid": {"dbscan": dict(eps=2.7e-05, min_samples=10, metric="cosine"), "birch": dict(threshold=0.3, branching_factor=10, n_clusters=3), "K": 3},
-        "heart-statlog": {"dbscan": dict(eps=1.496132, min_samples=3), "birch": dict(threshold=0.2, branching_factor=10, n_clusters=8), "K": 2},
+        "cmc": {"dbscan": dict(eps=0.412166, min_samples=20), "birch": dict(threshold=0.2, branching_factor=10), "K": 3},
+        "grid": {"dbscan": dict(eps=2.7e-05, min_samples=10, metric="cosine"), "birch": dict(threshold=0.3, branching_factor=10), "K": 3},
+        "heart-statlog": {"dbscan": dict(eps=1.496132, min_samples=3), "birch": dict(threshold=0.2, branching_factor=10), "K": 2},
     }
     rows = []
 
@@ -528,7 +546,8 @@ def stage_scaling() -> None:
         out = []
         r, t = _time(lambda: DBSCANClusterer(**dbscan_kw).fit(X).get_result())
         out.append(("DBSCAN", t, np.nan))
-        r, t = _time(lambda: BIRCHClusterer(**{**best[ds]["birch"], "n_clusters": K}).fit(X).get_result())
+        # BIRCH runs at the same K as K-Means and FCM; its time is nearly flat in K.
+        r, t = _time(lambda: BIRCHClusterer(**best[ds]["birch"], n_clusters=K).fit(X).get_result())
         out.append(("BIRCH", t, np.nan))
         for s in range(3):
             r, t = _time(lambda: KMeansClusterer(n_clusters=K, random_state=s).fit(X).get_result(), 3)
@@ -604,7 +623,7 @@ STAGES = {
     "dbscan_params": stage_dbscan_params, "dbscan_minpts2d": stage_dbscan_minpts2d,
     "dbscan_timing": stage_dbscan_timing, "dbscan_structure": stage_dbscan_structure,
     "distance_contrast": stage_distance_contrast, "birch_params": stage_birch_params,
-    "birch_order": stage_birch_order, "kmeans_k": stage_kmeans_k, "kmeans_metric": stage_kmeans_metric,
+    "birch_rerun": stage_birch_rerun, "birch_order": stage_birch_order, "kmeans_k": stage_kmeans_k, "kmeans_metric": stage_kmeans_metric,
     "fcm_m": stage_fcm_m, "fcm_m_agreement": stage_fcm_m_agreement, "fcm_stop": stage_fcm_stop, "fcm_final": stage_fcm_final,
     "scaling": stage_scaling, "scaling_plot": stage_scaling_plot,
 }
@@ -617,8 +636,9 @@ def run_followup(
     """Run the follow-up ``stages`` (all by default) on the sweep in ``sweep_dir``."""
     global SWEEP, OUT, FIG, DATA_ROOT
     SWEEP = Path(sweep_dir)
-    if not (SWEEP / DATASETS[0] / "clustering" / "aggregated_results.csv").exists():
-        raise SystemExit(f"{SWEEP} does not contain a finished 'cluster' run.")
+    missing = [ds for ds in DATASETS if not (SWEEP / ds / "clustering" / "aggregated_results.csv").exists()]
+    if missing:
+        raise SystemExit(f"{SWEEP} does not contain a finished 'cluster' run for {missing}.")
     OUT, FIG, DATA_ROOT = SWEEP / "followup", SWEEP / "followup" / "plots", data_root
     unknown = set(stages or ()) - set(STAGES)
     stages = stages or [name for name in STAGES if name != "scaling_plot"]

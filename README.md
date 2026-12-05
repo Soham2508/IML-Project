@@ -204,7 +204,7 @@ deactivate
    - **Purpose:** Standalone module comparing the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png`.
 3. **Automated Test Suite Entry Point:**
    - **Command:** `python -m unittest discover -s tests/v3 -t .`
-   - **Purpose:** Executes 335 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
+   - **Purpose:** Executes 342 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
 
 ---
 
@@ -347,7 +347,7 @@ Every command below can be copied and executed directly from the root `code/` fo
   python main_v3.py followup --sweep-dir results/experiment_results_3 --stages fcm_m fcm_stop
   ```
 - **Requires:** a finished `cluster` (or `all`) run in `--sweep-dir`; it reads its `aggregated_results.csv` files.
-- **Output:** Writes CSVs to `<sweep-dir>/followup/` and figures to `<sweep-dir>/followup/plots/` (about 5 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
+- **Output:** Writes CSVs to `<sweep-dir>/followup/` and figures to `<sweep-dir>/followup/plots/` (about 5 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_rerun` (BIRCH at threshold 0.05, K = 2 on TAO-Grid, rerun and compared with the main sweep), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
 
 ---
 
