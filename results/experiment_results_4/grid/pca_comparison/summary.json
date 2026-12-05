@@ -1,0 +1,74 @@
+[
+  {
+    "dataset": "grid",
+    "method": "Own PCA (covariance)",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": 1.0,
+    "reconstruction_mse": 7.475984682165231e-35,
+    "max_abs_projection_diff_vs_own": 0.0,
+    "max_abs_eigenvalue_diff_vs_own": 0.0,
+    "pairwise_dist_corr": 0.9999999999999999,
+    "execution_time": 0.00045089999912306666
+  },
+  {
+    "dataset": "grid",
+    "method": "sklearn PCA",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": 1.0,
+    "reconstruction_mse": 1.596326110088602e-33,
+    "max_abs_projection_diff_vs_own": 6.661338147750939e-16,
+    "max_abs_eigenvalue_diff_vs_own": 2.0816681711721685e-17,
+    "pairwise_dist_corr": 1.0,
+    "execution_time": 0.0014028999721631408
+  },
+  {
+    "dataset": "grid",
+    "method": "IncrementalPCA (batch=100)",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": 1.0000000000000009,
+    "reconstruction_mse": 7.475984682165231e-35,
+    "max_abs_projection_diff_vs_own": 0.6875000000000006,
+    "max_abs_eigenvalue_diff_vs_own": 6.245004513516506e-17,
+    "pairwise_dist_corr": 1.0,
+    "execution_time": 0.008437399985268712
+  },
+  {
+    "dataset": "grid",
+    "method": "KernelPCA (linear)",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": NaN,
+    "reconstruction_mse": 0.25000451549291597,
+    "max_abs_projection_diff_vs_own": 0.5234914988695397,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9999999999999998,
+    "execution_time": 0.6257935999892652
+  },
+  {
+    "dataset": "grid",
+    "method": "KernelPCA (rbf)",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": NaN,
+    "reconstruction_mse": 0.0001870557054154113,
+    "max_abs_projection_diff_vs_own": 0.5027661776701109,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9984457805813796,
+    "execution_time": 0.8899493000353687
+  },
+  {
+    "dataset": "grid",
+    "method": "KernelPCA (poly)",
+    "n_features": 2,
+    "n_components": 2,
+    "retained_variance": NaN,
+    "reconstruction_mse": 4.997131491284162e-06,
+    "max_abs_projection_diff_vs_own": 0.7720792821562654,
+    "max_abs_eigenvalue_diff_vs_own": NaN,
+    "pairwise_dist_corr": 0.9644945549490843,
+    "execution_time": 0.516868099977728
+  }
+]
