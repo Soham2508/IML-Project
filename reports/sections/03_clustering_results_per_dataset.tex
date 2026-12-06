@@ -62,7 +62,7 @@ The main sweep comprises 7{,}375 clustering fits (2{,}505 on \code{cmc}, 2{,}365
     \caption{\alg{FCM} ($C{=}3$) confusion}
     \label{fig:cmc_conf}
   \end{subfigure}
-  \caption{Algorithm comparison and class alignment on \code{cmc}. Internal separation is strong (Silhouette $0.35$--$0.49$), but ARI stays near zero ($0.018$--$0.037$) for all six methods; the confusion matrix (c) shows that every cluster has nearly the same class mix, dominated by class~1 (42.7\%).}
+  \caption{Algorithm comparison and class alignment on \code{cmc}. Internal separation is strong (Silhouette $0.35$--$0.49$), but ARI stays near zero ($0.018$--$0.037$) for all six methods; the confusion matrix (c) shows that every cluster has nearly the same class mix, dominated by class~1 (42.7\%), so a Purity of about $0.43$ is no better than putting every point in one cluster.}
   \label{fig:cmc_comp}
 \end{figure}
 
@@ -165,7 +165,7 @@ Silhouette peaks at $K=3$, but other settings align better with the two classes.
   \end{subfigure}\hfill
   \begin{subfigure}[b]{0.32\linewidth}
     \includegraphics[width=\linewidth]{heart-statlog/confusion_kprototypes.png}
-    \caption{\alg{K-Prototypes} ($K{=}2$, ARI $0.367$)}
+    \caption{\alg{K-Prototypes} ($K{=}2$, $\gamma{=}0.5$, ARI $0.367$)}
     \label{fig:heart_conf_kp}
   \end{subfigure}
   \caption{Class recovery on \code{Heart-Statlog}. (a)~\alg{FCM} and \alg{K-Prototypes} recover the clinical classes far better than \alg{DBSCAN} and \alg{BIRCH}. (b)--(c)~Both 2-cluster partitions separate \code{absent} from \code{present} patients with over 80\% purity, without using the labels.}
