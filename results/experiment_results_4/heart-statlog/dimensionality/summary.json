@@ -1,0 +1,138 @@
+{
+  "dataset": "heart-statlog",
+  "encoding": "ordinal",
+  "pca": {
+    "n_features": 22,
+    "n_components": 10,
+    "n_components_rule": 0.9,
+    "retained_variance": 0.9162001776716654,
+    "reconstruction_mse": 0.01166522290163875,
+    "reconstruction_mse_numeric": 0.020629212271196327,
+    "n_numeric_columns": 6,
+    "reconstruction_mse_per_k": [
+      0.10243329370067943,
+      0.07986543272672647,
+      0.06308455293235278,
+      0.04915591877788179,
+      0.04015327026250923,
+      0.032398161261728536,
+      0.02592655964291619,
+      0.02010123892241968,
+      0.015321116931025636,
+      0.01166522290163875,
+      0.008084727572718263,
+      0.005010417375070783,
+      0.0034650684518847848,
+      0.0023581322593887915,
+      0.001572570209447681,
+      0.0009405721388109724,
+      0.000441205174925589,
+      6.692588809773977e-32,
+      4.999246424524832e-32,
+      4.1642799114552417e-32,
+      2.15900133830146e-32,
+      0.0
+    ],
+    "binary_columns_recovered_by_rounding": 0.9958333333333333,
+    "execution_time": 0.00030990003142505884
+  },
+  "clustering": {
+    "algorithm": "kmeans++",
+    "params": {
+      "metric": "sqeuclidean",
+      "n_clusters": 2
+    },
+    "comparison": [
+      {
+        "algorithm": "kmeans++",
+        "params": "{\"metric\": \"sqeuclidean\", \"n_clusters\": 2}",
+        "space": "original",
+        "n_features": 22,
+        "silhouette_mean": 0.1869621754856963,
+        "silhouette_std": 0.009607010453201814,
+        "davies_bouldin_mean": 2.0102170548031735,
+        "davies_bouldin_std": 0.09303454663847883,
+        "calinski_harabasz_mean": 64.71953985927152,
+        "calinski_harabasz_std": 5.031585658412162,
+        "ari_mean": 0.3011151821716013,
+        "ari_std": 0.13663092626348847,
+        "purity_mean": 0.7618518518518519,
+        "purity_std": 0.0857637358173273,
+        "f_measure_mean": 0.6515871806502472,
+        "f_measure_std": 0.06814849139700364,
+        "silhouette_in_own_space_mean": 0.1869621754856963,
+        "silhouette_in_own_space_std": 0.009607010453201814,
+        "execution_time_mean": 0.007253090006997809,
+        "execution_time_std": 0.0021549717960056393,
+        "wall_time_mean": 0.007637109997449443,
+        "wall_time_std": 0.002153854546365134,
+        "n_clusters_mean": 2.0,
+        "n_clusters_std": 0.0,
+        "stability_ari_between_seeds": 0.5418760646131728,
+        "agreement_ari_original_vs_pca": 0.7393684415687909
+      },
+      {
+        "algorithm": "kmeans++",
+        "params": "{\"metric\": \"sqeuclidean\", \"n_clusters\": 2}",
+        "space": "pca (k=10)",
+        "n_features": 10,
+        "silhouette_mean": 0.18700781336092892,
+        "silhouette_std": 0.009609301732670628,
+        "davies_bouldin_mean": 2.007600892459817,
+        "davies_bouldin_std": 0.09415709758642059,
+        "calinski_harabasz_mean": 64.88288288507836,
+        "calinski_harabasz_std": 5.093934713079777,
+        "ari_mean": 0.3058334780803891,
+        "ari_std": 0.13775785295808357,
+        "purity_mean": 0.7640740740740741,
+        "purity_std": 0.08579571871483008,
+        "f_measure_mean": 0.653819951823602,
+        "f_measure_std": 0.06867934620654026,
+        "silhouette_in_own_space_mean": 0.20360650661705426,
+        "silhouette_in_own_space_std": 0.00946348405740809,
+        "execution_time_mean": 0.0044633999990765,
+        "execution_time_std": 0.0013311672576094204,
+        "wall_time_mean": 0.00482615998480469,
+        "wall_time_std": 0.0013401695990823202,
+        "n_clusters_mean": 2.0,
+        "n_clusters_std": 0.0,
+        "stability_ari_between_seeds": 0.621753543456911,
+        "agreement_ari_original_vs_pca": 0.7393684415687909
+      }
+    ]
+  },
+  "isomap": {
+    "n_components": 2,
+    "n_neighbors": 10,
+    "metric": "euclidean",
+    "reconstruction_error": 3.9548169651735257,
+    "execution_time": 0.03803100000368431,
+    "warnings": [],
+    "neighbors_sweep": [
+      {
+        "n_neighbors": 5,
+        "reconstruction_error": 6.904699659153113,
+        "execution_time": 0.06657019996782765,
+        "warnings": ""
+      },
+      {
+        "n_neighbors": 10,
+        "reconstruction_error": 3.9548169651735257,
+        "execution_time": 0.03803100000368431,
+        "warnings": ""
+      },
+      {
+        "n_neighbors": 20,
+        "reconstruction_error": 2.83722166381644,
+        "execution_time": 0.03918419999536127,
+        "warnings": ""
+      },
+      {
+        "n_neighbors": 40,
+        "reconstruction_error": 2.1860759478084515,
+        "execution_time": 0.04569820000324398,
+        "warnings": ""
+      }
+    ]
+  }
+}

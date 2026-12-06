@@ -69,6 +69,14 @@ class SyntheticDatasetTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             load_full_dataset("empty", self.root)
 
+    def test_single_differently_named_arff_fallback(self) -> None:
+        rows = toy_rows(12)
+        (self.root / "grid").mkdir()
+        (self.root / "grid" / "TAO-Grid.arff").write_text(arff_text(rows, "TAO-Grid"))
+        frame, _, _, info = load_full_dataset("grid", self.root)
+        self.assertEqual(info["source"], "single file")
+        self.assertEqual(len(frame), len(rows))
+
 
 if __name__ == "__main__":
     unittest.main()

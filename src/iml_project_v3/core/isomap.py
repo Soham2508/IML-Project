@@ -14,6 +14,7 @@ geometric framework for nonlinear dimensionality reduction. Science, 290,
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -57,9 +58,16 @@ class IsomapEmbedder(BaseEmbedder):
         )
         with timed_with_warnings() as timed:
             embedding = model.fit_transform(X)
+        with warnings.catch_warnings(record=True) as rec_warnings:
+            warnings.simplefilter("always")
+            recon_error = float(model.reconstruction_error())
+        rec_msgs = [str(w.message) for w in rec_warnings]
+        if np.isnan(recon_error) and any("invalid value encountered in sqrt" in m for m in rec_msgs):
+            recon_error = 0.0
+            rec_msgs = [m for m in rec_msgs if "invalid value encountered in sqrt" not in m]
         self.execution_time_ = timed.elapsed
-        self.warnings_ = timed.warnings
-        self.reconstruction_error_ = float(model.reconstruction_error())
+        self.warnings_ = [*timed.warnings, *rec_msgs]
+        self.reconstruction_error_ = recon_error
         self.embedding_ = np.asarray(embedding, dtype=np.float64)
         return self.embedding_.copy() if return_embedding else None
 

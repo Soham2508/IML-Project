@@ -34,7 +34,9 @@ Initialise, then repeat: ``t += 1``; compute ``U_t`` from ``V_{t-1}``; compute
   ``C`` distinct data rows chosen at random as ``V_0``.
 * ``init=<array>``: explicit ``(C, n_features)`` starting centres.
 
-Stopping criteria (``stop_criterion``), each also capped by ``max_iter``:
+Stopping criteria (``stop_criterion``), each also capped by ``max_iter`` (default
+``1000``, ensuring convergence on shallow-gradient datasets such as TAO-Grid at
+``m = 1.5``):
 
 * ``"centers"`` (default, slide): ``max |V_t - V_{t-1}| <= tol``.
 * ``"memberships"`` (Bezdek et al., 1984): ``max |U_t - U_{t-1}| <= tol``.
@@ -305,7 +307,7 @@ class FuzzyCMeansClusterer(BaseClusterer):
         n_clusters: int = 3,
         m: float = 2.0,
         init: str | npt.ArrayLike = "random_memberships",
-        max_iter: int = 300,
+        max_iter: int = 1000,
         tol: float = 1e-5,
         stop_criterion: str = "centers",
         random_state: int | None = None,
@@ -503,7 +505,7 @@ def fuzzy_validity_curve(
     init: str = "random_memberships",
     stop_criterion: str = "centers",
     tol: float = 1e-5,
-    max_iter: int = 300,
+    max_iter: int = 1000,
 ) -> dict[str, Any]:
     """Run FCM for every C and seed; return J_m, PC, PE and XB per C (no labels used).
 

@@ -59,6 +59,7 @@ The submission package follows the required organization:
     │       │   ├── report_plots.py # Figures of a grid run
     │       │   ├── runner.py       # Orchestration of the clustering experiments, result files and single runs
     │       │   ├── dimensionality.py # PCA/Isomap analysis, PCA console report and clustering on the reduced data
+    │       │   ├── diagnostics.py  # Diagnostics study of DBSCAN, BIRCH, K-Means and FCM on a finished sweep
     │       │   └── pca_comparison.py # Standalone comparison: own PCA vs sklearn PCA / IncrementalPCA / KernelPCA
     │       └── utils/              # Shared infrastructure (no algorithm logic)
     │           ├── contracts.py    # ClusterResult, EvaluationResult
@@ -72,7 +73,7 @@ The submission package follows the required organization:
     │           ├── preprocessing.py# Type inference, encoding, scaling, imputation
     │           ├── visualization.py# ClusteringVisualizer (Matplotlib, headless)
     │           └── paths.py        # results/experiment_results_{N}
-    └── tests/v3/                   # Automated unit test suite (332 tests across 27 modules)
+    └── tests/v3/                   # Automated unit test suite (350 tests across 27 modules)
         ├── core/                   # Every clusterer, PCA, Isomap, base class and registry
         ├── experiments/            # Grids, execution, aggregation, analysis, evaluation, PCA/Isomap pipeline, runner
         ├── utils/                  # Reader, preprocessing, validation, statistics, labels, distances, timing, paths, plots
@@ -174,7 +175,7 @@ deactivate
 
 ## Execution order
 
-- **Independent Experiments:** `cluster`, `pca`, `all` and `single` can be executed in **any order**. Output directories and result files are created automatically. `followup` needs a finished `cluster` run (see Experiment 7).
+- **Independent Experiments:** `cluster`, `pca`, `pca-compare`, `all` and `single` can be executed in **any order**. Output directories and result files are created automatically. `diagnostics` needs a finished `cluster` run (see Experiment 7).
 - **Using the clustering results in the PCA study (`pca`):**
   - Without `--algorithm`, `pca` clusters the reduced data with the best of K-Means, K-Means++ and K-Prototypes found by a previous `cluster` run **in the same output folder** (`<output-dir>/<dataset>/clustering/best_configurations.csv`). If none exists, it runs a small label-free K sweep itself.
   - `all` does both steps in one folder. To run them separately, run `cluster` first and pass its folder to `pca`:
@@ -193,18 +194,19 @@ deactivate
 
 1. **`main_v3.py` (Primary CLI Entry Point):**
    - **Path:** `main_v3.py`
-   - **Purpose:** Parses command-line arguments, loads and preprocesses the data sets, runs the clustering grids, selects the best configurations, runs the scalability and PCA/Isomap analyses, and exports CSV reports and figures. It has five commands:
+   - **Purpose:** Parses command-line arguments, loads and preprocesses the data sets, runs the clustering grids, selects the best configurations, runs the scalability and PCA/Isomap analyses, and exports CSV reports and figures. It has six commands:
      - `cluster`: parameter grids of the clustering algorithms;
      - `pca`: PCA (own implementation) and Isomap analysis, and clustering on the reduced data;
-     - `all`: `cluster` followed by `pca` in the same output folder;
+     - `pca-compare`: compares own covariance PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA`;
+     - `all`: `cluster`, followed by `pca` and `pca-compare`, in the same output folder;
      - `single`: one algorithm with explicit parameters;
-     - `followup`: follow-up study of DBSCAN, BIRCH, K-Means and FCM on a finished `cluster` run.
-2. **PCA Variant Comparison Entry Point (Optional, Session 4 Slide 12):**
-   - **Command:** `PYTHONPATH=src python -m iml_project_v3.experiments.pca_comparison --output-dir results/experiment_results_1`
-   - **Purpose:** Standalone module comparing the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png`.
+     - `diagnostics`: diagnostics study of DBSCAN, BIRCH, K-Means and FCM on a finished `cluster` run.
+2. **PCA Variant Comparison Entry Point (`pca-compare`, Session 4 Slide 12):**
+   - **Command:** `python main_v3.py pca-compare --output-dir results/experiment_results_1`
+   - **Purpose:** Compares the own covariance-matrix PCA against `sklearn.decomposition.PCA`, `IncrementalPCA`, and `KernelPCA` (`linear`, `rbf`, `poly`), exporting `pca_variants_comparison.csv`, `summary.json`, and `pca_variants_2d.png` (also runs automatically at the end of `main_v3.py all`).
 3. **Automated Test Suite Entry Point:**
    - **Command:** `python -m unittest discover -s tests/v3 -t .`
-   - **Purpose:** Executes 342 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
+   - **Purpose:** Executes 350 automated unit tests verifying the clustering algorithms, PCA, Isomap, evaluation metrics, preprocessing, experiment pipeline, PCA variant comparison, plots and command-line interface.
 
 ---
 
@@ -260,7 +262,7 @@ All command-line arguments are introduced with explicit flags after the command 
 | `kmeans`     | `kmeans.py: KMeansClusterer`                   | `n_clusters=3`, `init="random"`, `n_init=1`, `max_iter=300`, `metric="sqeuclidean"` (or `manhattan`), `random_state=None` |
 | `kmeans++`   | `kmeans_plus_plus.py: KMeansPlusPlusClusterer` | `n_clusters=3`, `n_init=1`, `max_iter=300`, `metric="sqeuclidean"` (or `manhattan`), `random_state=None` |
 | `kprototypes`| `kprototypes.py: KPrototypesClusterer`         | `n_clusters=3`, `gamma=None` (mean std of the numeric attributes), `n_init=1`, `max_iter=100`, `random_state=None` |
-| `fcm`        | `fuzzy_cmeans.py: FuzzyCMeansClusterer`        | `n_clusters=3`, `m=2.0`, `init="random_memberships"` (or `random_centers`), `max_iter=300`, `tol=1e-5`, `stop_criterion="centers"` (or `memberships`, `objective`), `random_state=None` |
+| `fcm`        | `fuzzy_cmeans.py: FuzzyCMeansClusterer`        | `n_clusters=3`, `m=2.0`, `init="random_memberships"` (or `random_centers`), `max_iter=1000`, `tol=1e-5`, `stop_criterion="centers"` (or `memberships`, `objective`), `random_state=None` |
 
 ### Parameter Grids (`src/iml_project_v3/experiments/grids.py`)
 
@@ -272,7 +274,7 @@ The grids run by `cluster` and `all` are constants at the top of `grids.py`; edi
 | BIRCH          | `BIRCH_THRESHOLDS = (0.05, 0.1, 0.2, 0.3, 0.5)`, `BIRCH_BRANCHING_FACTORS = (10, 25, 50)`, `BIRCH_N_CLUSTERS = (None, 2, 3, 4, 5, 6, 8)` |
 | K-Means, K-Means++ | `K_RANGE = 2…10`, `KMEANS_METRICS = (sqeuclidean, manhattan)` |
 | K-Prototypes   | `K_RANGE = 2…10`, `KPROTOTYPES_GAMMAS = (None, 0.1, 0.5, 1.0)` |
-| Fuzzy C-Means  | `K_RANGE = 2…10`, `FCM_M_VALUES = (1.5, 2.0, 2.5, 3.0)`, `FCM_INITS = (random_memberships, random_centers)`, `FCM_STOP_CRITERION = centers`, `FCM_TOL = 1e-5`; stopping-rule study at m = 2: `FCM_STOP_CRITERIA = (centers, memberships, objective)` × `FCM_TOLS = (1e-3, 1e-5, 1e-7)` |
+| Fuzzy C-Means  | `K_RANGE = 2…10`, `FCM_M_VALUES = (1.5, 2.0, 2.5, 3.0)`, `FCM_INITS = (random_memberships, random_centers)`, `FCM_MAX_ITER = 1000`, `FCM_STOP_CRITERION = centers`, `FCM_TOL = 1e-5`; stopping-rule study at m = 2: `FCM_STOP_CRITERIA = (centers, memberships, objective)` × `FCM_TOLS = (1e-3, 1e-5, 1e-7)` |
 
 > [!NOTE]
 > **Parameter Safety:** Each command accepts only its own options (e.g. `--variance` with `cluster`, or `--algorithms` with `single`, is rejected by the CLI), and every algorithm validates its parameters on construction with a `TypeError` or `ValueError`.
@@ -338,16 +340,16 @@ Every command below can be copied and executed directly from the root `code/` fo
   ```
 - **Output:** Runs reduced grids with 2 seeds on every data set (well under a minute), producing the same file structure as Experiment 1.
 
-### Experiment 7: Follow-up Study of DBSCAN, BIRCH, K-Means and FCM (`followup`)
+### Experiment 7: Diagnostics Study of DBSCAN, BIRCH, K-Means and FCM (`diagnostics`)
 
-- **Entry point:** `main_v3.py` (code in `src/iml_project_v3/experiments/followup.py`)
+- **Entry point:** `main_v3.py` (code in `src/iml_project_v3/experiments/diagnostics.py`)
 - **Commands:**
   ```bash
-  python main_v3.py followup --sweep-dir results/experiment_results_3
-  python main_v3.py followup --sweep-dir results/experiment_results_3 --stages fcm_m fcm_stop
+  python main_v3.py diagnostics --sweep-dir results/experiment_results_4
+  python main_v3.py diagnostics --sweep-dir results/experiment_results_4 --stages fcm_m fcm_stop
   ```
 - **Requires:** a finished `cluster` (or `all`) run in `--sweep-dir`; it reads its `aggregated_results.csv` files.
-- **Output:** Writes CSVs to `<sweep-dir>/followup/` and figures to `<sweep-dir>/followup/plots/` (about 5 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_rerun` (BIRCH at threshold 0.05, K = 2 on TAO-Grid, rerun and compared with the main sweep), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
+- **Output:** Writes CSVs to `<sweep-dir>/diagnostics/` and figures to `<sweep-dir>/diagnostics/plots/` (about 5–15 minutes for all stages). Stages: `dbscan_params` (eps/minPts vs clusters, noise, Silhouette; best per metric; noise-cap sensitivity), `dbscan_minpts2d` (minPts = 2d), `dbscan_timing` (search structures, 7 repeated timings), `dbscan_structure` (cluster sizes, cosine sectors on TAO-Grid), `distance_contrast`, `birch_params` (threshold x n_clusters, branching factor), `birch_rerun` (BIRCH at threshold 0.05, K = 2 on TAO-Grid, rerun and compared with the main sweep), `birch_order` (row-order permutations), `kmeans_k` (Silhouette and SSE vs K), `kmeans_metric` (Manhattan-scored Silhouette, median centroids), `fcm_m` (m in {1.1, ..., 3.0}, effective clusters, fuzziness), `fcm_m_agreement` (ARI between the crisp partition at each m and at m = 1.5), `fcm_stop` (stopping rules vs a 1e-10 reference), `fcm_final` (selected configurations with max_iter = 1000), `scaling` (time vs n, d and K, per iteration), and `scaling_plot` (redraws the scaling figure from `scaling.csv` without re-timing; only runs when named in `--stages`). Timing stages give slightly different numbers on every run.
 
 ---
 
@@ -389,7 +391,7 @@ In addition to the exported files, each run prints directly to standard output:
 
 ## Running Unit Tests
 
-The project includes an automated test suite with 291 Work 3 unit tests verifying the clustering algorithms (hand-calculated updates, monotone objectives, seeding probabilities), PCA (against scikit-learn), Isomap, evaluation metrics, preprocessing, the experiment pipeline, plots and the command-line interface.
+The project includes an automated test suite with 350 Work 3 unit tests verifying the clustering algorithms (hand-calculated updates, monotone objectives, seeding probabilities), PCA (against scikit-learn), Isomap, evaluation metrics, preprocessing, the experiment pipeline, plots and the command-line interface.
 
 To run all Work 3 unit tests from the root `code/` folder:
 

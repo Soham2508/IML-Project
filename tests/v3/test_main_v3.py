@@ -54,22 +54,30 @@ class CliTests(unittest.TestCase):
                   "--algorithms", "kmeans", "kmeans++", "kprototypes", "--isomap-neighbors", "5")
         self.assertTrue((self.out / "toy" / "clustering" / "best_configurations.csv").is_file())
         self.assertTrue((self.out / "toy" / "dimensionality" / "summary.json").is_file())
+        self.assertTrue((self.out / "pca_variants_comparison.csv").is_file())
+        self.assertTrue((self.out / "toy" / "pca_comparison" / "pca_variants_comparison.csv").is_file())
+
+    def test_pca_compare(self) -> None:
+        text = self._run("pca-compare", "--datasets", "toy", "--kernels", "linear", "rbf")
+        self.assertIn("Own PCA (covariance)", text)
+        self.assertTrue((self.out / "pca_variants_comparison.csv").is_file())
+        self.assertTrue((self.out / "toy" / "pca_comparison" / "pca_variants_2d.png").is_file())
 
     def test_pca_with_explicit_algorithm(self) -> None:
         text = self._run("pca", "--datasets", "toy", "--seeds", "2", "--algorithm", "kmeans",
                          "--param", "n_clusters=3", "--variance", "2", "--isomap-neighbors", "5")
         self.assertIn("Chosen k = 2", text)
 
-    def test_followup_parser(self) -> None:
+    def test_diagnostics_parser(self) -> None:
         args = main_v3.build_parser().parse_args(
-            ["followup", "--sweep-dir", "results/x", "--stages", "fcm_m", "scaling"])
+            ["diagnostics", "--sweep-dir", "results/x", "--stages", "fcm_m", "scaling"])
         self.assertEqual(args.stages, ["fcm_m", "scaling"])
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            main_v3.build_parser().parse_args(["followup", "--sweep-dir", "x", "--stages", "nope"])
+            main_v3.build_parser().parse_args(["diagnostics", "--sweep-dir", "x", "--stages", "nope"])
 
-    def test_followup_requires_finished_sweep(self) -> None:
+    def test_diagnostics_requires_finished_sweep(self) -> None:
         with self.assertRaises(SystemExit):
-            main_v3.main(["followup", "--sweep-dir", str(self.out), "--data-root", str(self.root)])
+            main_v3.main(["diagnostics", "--sweep-dir", str(self.out), "--data-root", str(self.root)])
 
 
 if __name__ == "__main__":
