@@ -32,7 +32,7 @@ We assess linear fidelity via overall mean squared reconstruction error, numeric
 
 \begin{table}[htbp]
   \centering
-  \caption{Compact summary of the original matrix, covariance structure, leading eigenvalues and eigenvectors and the transformed coordinates (first row only) as produced by covariance \alg{PCA}; the full matrices, eigenpairs and transformed datasets are all automatically exported by the pipeline.}
+  \caption{Compact summary of the original matrix, covariance structure, leading eigenvalues and eigenvectors and the transformed coordinates (first row only) as produced by covariance \alg{PCA}; the full matrices, eigenpairs and transformed datasets are all printed to the console and automatically exported by the pipeline.}
   \label{tab:pca_matrices}
   \footnotesize
   \setlength{\tabcolsep}{4pt}
@@ -42,9 +42,9 @@ We assess linear fidelity via overall mean squared reconstruction error, numeric
     \textbf{Stage / Matrix} & \textbf{\code{cmc} ($1473 \times 12 \to 7$)} & \textbf{\code{TAO-Grid} ($1888 \times 2 \to 2$)} & \textbf{\code{Heart-Statlog} ($270 \times 22 \to 10$)} \\
     \midrule
     \textbf{Original ($\mathbf{X}_0$)} & $[0.939, 0.333, 0.667, \dots]$ & $[0.208, 0.500]$ & $[0.521, 1.000, 0.000, \dots]$ \\
-    \textbf{Covariance ($\boldsymbol{\Sigma}$)} & Rank 11; max diag \code{hocc=3} ($0.240$); max off-diag (\code{hocc=1},\,\code{3}) $= -0.118$ & Exact diagonal $\text{diag}(0.0611, 0.0611)$; zero covariance & Rank 18; max diag \code{recg=2} ($0.251$); max off-diag (\code{recg=0},\,\code{2}) $= -0.247$ \\
+    \textbf{Covariance ($\boldsymbol{\Sigma}$)} & Rank 11; max diag \code{hocc=3} ($0.240$); max off-diag (\code{hocc=1},\,\code{3}) $= -0.118$ & $\bigl[\begin{smallmatrix}0.0611 & 0\\ 0 & 0.0611\end{smallmatrix}\bigr]$ (zero covariance) & Rank 18; max diag \code{recg=2} ($0.251$); max off-diag (\code{recg=0},\,\code{2}) $= -0.247$ \\
     \textbf{Top Eigenvalues ($\lambda_{1..3}$)} & $0.4083$ (28.5\%), $0.3133$ (21.9\%), $0.1918$ (13.4\%); $\lambda_{12}=0$ & $0.0611$ (50.0\%), $0.0611$ (50.0\%) & $0.8120$ (26.4\%), $0.4983$ (16.2\%), $0.3706$ (12.1\%); $\lambda_{19..22}=0$ \\
-    \textbf{Leading Eigenvectors} & PC1: \code{hocc=3} ($+0.66$), \code{hocc=1} ($-0.56$); PC2: \code{hocc=2} ($+0.79$) & Orthogonal identity / planar rotation & PC1: \code{thal=3} ($+0.40$), \code{slope=1} ($+0.38$); PC2: \code{recg=0} ($+0.64$) \\
+    \textbf{Leading Eigenvectors} & PC1: \code{hocc=3} ($+0.66$), \code{hocc=1} ($-0.56$); PC2: \code{hocc=2} ($+0.79$) & $[1, 0]^\top,\ [0, 1]^\top$ (identity / tied subspace) & PC1: \code{thal=3} ($+0.40$), \code{slope=1} ($+0.38$); PC2: \code{recg=0} ($+0.64$) \\
     \textbf{Transformed ($\mathbf{Z}_0$)} & $[-0.038, 0.888, 0.345, \dots]$ & $[-0.292, 0.000]$ & $[-0.796, -0.785, 0.306, \dots]$ \\
     \bottomrule
   \end{tabularx}
@@ -82,11 +82,11 @@ The matrix diagnostics yield three practical takeaways:
 
 \subsection{Clustering in Original vs.\ \alg{PCA}-Reduced Space}
 
-To test whether compression preserves cluster structure while lowering computational cost we compare the top-Silhouette of each dataset's own partitional/prototype implementation (\alg{K-Means} at $K=3$ on \code{cmc}, \alg{K-Prototypes} at $K=3, \gamma=0.1$ on \code{TAO-Grid} and \alg{K-Means++} at $K=2$ on \code{Heart-Statlog}) across 10 seeds in both the original and \alg{PCA}-reduced spaces (Table~\ref{tab:orig_vs_pca}). The internal metrics are all evaluated in the shared original space for strict comparability, along with the own space Silhouette, mean pairwise seed stability and original-vs.-PCA partition agreement ARI.
+To test whether compression preserves cluster structure while lowering computational cost we select, by label-free mean Silhouette among our own non-fuzzy partitional and prototype implementations (\alg{K-Means}, \alg{K-Means++}, and \alg{K-Prototypes}; excluding \alg{FCM}, \alg{DBSCAN}, and \alg{BIRCH} as specified), each dataset's best configuration (\alg{K-Means} at $K=3$ on \code{cmc}, \alg{K-Prototypes} at $K=3, \gamma=0.1$ on \code{TAO-Grid}---marginally ahead of \alg{K-Means} and \alg{K-Means++} at $0.372336$ vs.\ $0.372332$ and $0.372326$---and \alg{K-Means++} at $K=2$ on \code{Heart-Statlog}) and compare it across 10 seeds in both the original and \alg{PCA}-reduced spaces (Table~\ref{tab:orig_vs_pca}). The internal metrics are all evaluated in the shared original space for strict comparability, along with the own space Silhouette, mean pairwise seed stability and original-vs.-PCA partition agreement ARI.
 
 \begin{table}[htbp]
   \centering
-  \caption{Clustering performance, runtime, seed stability and partition agreement on original vs.\ \alg{PCA}-reduced features (10 seeds, $\text{mean} \pm \text{std}$). Baseline original space values are as in Section~\ref{sec:per_dataset}.}
+  \caption{Clustering performance, runtime, seed stability and partition agreement on original vs.\ \alg{PCA}-reduced features (10 seeds, $\text{mean} \pm \text{std}$). Original-space clustering quality metrics match Section~\ref{sec:per_dataset}; runtimes are freshly re-timed back-to-back with \alg{PCA}.}
   \label{tab:orig_vs_pca}
   \small
   \setlength{\tabcolsep}{4.5pt}
@@ -97,23 +97,23 @@ To test whether compression preserves cluster structure while lowering computati
     \textbf{Dataset (Alg.)} & \textbf{Space} & $d$ & \textbf{Sil.\ (Orig)} $\uparrow$ & \textbf{Sil.\ (Own)} & \textbf{ARI} $\uparrow$ & \textbf{Time (ms)} $\downarrow$ & \textbf{Seed Stab.} $\uparrow$ & \textbf{Agree.\ ARI} \\
     \midrule
     \multirow{2}{*}{\code{cmc} (\alg{K-Means})}
-      & Original & 12 & \pmval{0.3589}{0.0481} & 0.3589 & \pmval{0.0207}{0.0026} & \textbf{\pmval{34.44}{12.18}} & 0.7729 & \multirow{2}{*}{0.9830} \\
+      & Original & 12 & \pmval{0.3589}{0.0481} & 0.3589 & \pmval{0.0207}{0.0026} & \bpmval{34.44}{12.18} & 0.7729 & \multirow{2}{*}{0.9830} \\
       & PCA ($k{=}7$) &  7 & \pmval{0.3588}{0.0481} & 0.3940 & \pmval{0.0210}{0.0025} & \pmval{48.73}{35.99} & \textbf{0.7871} & \\
     \midrule
     \multirow{2}{*}{\code{TAO-Grid} (\alg{K-Prot.})}
       & Original &  2 & \pmval{0.3723}{0.0000} & 0.3723 & \pmval{0.2493}{0.0064} & \pmval{209.01}{88.30} & 0.6408 & \multirow{2}{*}{1.0000} \\
-      & PCA ($k{=}2$) &  2 & \pmval{0.3723}{0.0000} & 0.3723 & \pmval{0.2493}{0.0064} & \textbf{\pmval{184.33}{71.17}} & 0.6408 & \\
+      & PCA ($k{=}2$) &  2 & \pmval{0.3723}{0.0000} & 0.3723 & \pmval{0.2493}{0.0064} & \bpmval{184.33}{71.17} & 0.6408 & \\
     \midrule
     \multirow{2}{*}{\code{Heart} (\alg{K-Means++})}
       & Original & 22 & \pmval{0.1870}{0.0096} & 0.1870 & \pmval{0.3011}{0.1366} & \pmval{7.25}{2.15} & 0.5419 & \multirow{2}{*}{0.7394} \\
-      & PCA ($k{=}10$) & 10 & \pmval{0.1870}{0.0096} & 0.2036 & \textbf{\pmval{0.3058}{0.1378}} & \textbf{\pmval{4.46}{1.33}} & \textbf{0.6218} & \\
+      & PCA ($k{=}10$) & 10 & \pmval{0.1870}{0.0096} & 0.2036 & \bpmval{0.3058}{0.1378} & \bpmval{4.46}{1.33} & \textbf{0.6218} & \\
     \bottomrule
   \end{tabular}%
   }
 \end{table}
 
 \begin{itemize}
-  \item \textbf{Quality and geometric restructuring:} \alg{PCA} closely preserves partition structure on \code{cmc} (original Silhouette $0.3588$ vs.\ $0.3589$, agreement ARI $= 0.9830$) and leaves 2D \code{TAO-Grid} identical up to orthogonal rotation (agreement ARI $= 1.0000$). By contrast, \code{Heart-Statlog} shows only moderate agreement between original- and reduced-space partitions ($\text{ARI} = 0.7394$): pruning 12 minor components alters a meaningful subset of cluster assignments while slightly raising external alignment ($0.3011 \to 0.3058$; Purity $76.2\% \to 76.4\%$; DBI $2.010 \to 2.008$) and substantially improving seed stability. Thus, on \code{Heart-Statlog}, \alg{PCA} acts as a geometry-denoising transformation rather than pure compression.
+  \item \textbf{Quality and geometric restructuring:} \alg{PCA} closely preserves partition structure on \code{cmc} (original Silhouette $0.3589$ vs.\ $0.3588$, agreement ARI $= 0.9830$) and leaves 2D \code{TAO-Grid} identical up to orthogonal rotation (agreement ARI $= 1.0000$). By contrast, \code{Heart-Statlog} shows only moderate agreement between original- and reduced-space partitions ($\text{ARI} = 0.7394$): pruning 12 minor components alters a meaningful subset of cluster assignments while slightly raising external alignment ($0.3011 \to 0.3058$; Purity $76.2\% \to 76.4\%$), slightly improving internal DBI ($2.010 \to 2.008$), and substantially improving seed stability (original-space Silhouette rounds to $0.1870$ in both rows---$0.18696$ vs.\ $0.18701$---because seeds 0 and 1 swap attractors). Thus, on \code{Heart-Statlog}, \alg{PCA} acts as a geometry-denoising transformation rather than pure compression.
   \item \textbf{Runtime and seed stability:} Reducing \code{Heart-Statlog} from 22 to 10 features reduces \alg{K-Means++} runtime by a massive 38.5\% ($7.25$~ms to $4.46$~ms) and improves cross-seed stability from $0.5419$ to $0.6218$ ($+0.080$). On \code{cmc} we see a small improvement in stability ($0.7729$ to $0.7871$) though we do see a few seeds that take longer to converge on in the 7D case which drives the mean pure Python runtime up ($34.4$ to $48.7$~ms) with a large amount of variance.
   \item \textbf{Interpretability cost:} The trade-off for compression is a loss of axis readability. The principal components mix continuous and one-hot features (e.g., PC1 of the \code{cmc} blends husband occupation levels with wife education) whereas the original centroids are fully interpretable.
 \end{itemize}
@@ -161,7 +161,7 @@ To test whether the linear and geodesic projections reveal structure that is not
     \includegraphics[width=\linewidth]{cmc/pca_vs_isomap_clusters_pca.png}
     \caption{\alg{K-Means} ($K{=}3$) on PCA 7D data}
   \end{subfigure}
-  \caption{Visualization comparison on \code{cmc}. (a)~Plotting the top variance numeric attributes (wife's age \code{wage} vs.\ \code{children}) results in all three classes being extremely well mixed. (b)~2D \alg{PCA} (50.3\% variance) shows three long demographic bands which are clearly driven by the encoded categorical predictors, whilst \alg{Isomap} splits the discrete modes into tighter curved strands; there is still overlap between the classes in both cases. (c)--(d)~The original and PCA-space clusters agree very well in both embeddings (ARI $0.983$).}
+  \caption{Visualization comparison on \code{cmc}. (a)~Plotting the top variance numeric attributes (wife's age \code{wage} vs.\ \code{children}; classes: 1 = no use, 2 = long-term, 3 = short-term) results in all three classes being extremely well mixed. (b)~2D \alg{PCA} (50.3\% variance) shows three long demographic bands which are clearly driven by the encoded categorical predictors, whilst \alg{Isomap} splits the discrete modes into tighter curved strands; there is still overlap between the classes in both cases. (c)--(d)~The original and PCA-space clusters agree very well in both embeddings (ARI $0.983$).}
   \label{fig:vis_cmc}
 \end{figure}
 
@@ -198,15 +198,15 @@ To test whether the linear and geodesic projections reveal structure that is not
     \includegraphics[width=\linewidth]{heart-statlog/pca_vs_isomap_clusters_pca.png}
     \caption{\alg{K-Means++} ($K{=}2$) on PCA 10D data}
   \end{subfigure}
-  \caption{Visualization comparison on \code{Heart-Statlog}. (a)~Plot of \code{number\_of\_major\_vessels} vs.\ \code{age} shows a clear gradient of increased risk above zero vessels, but there is still a lot of class mixing. (b)~Combining the clinical symptoms (\code{thal}, \code{slope}, \code{chest}) and using \alg{PCA} (42.6\% variance) results in a much cleaner separation of the \code{present} and \code{absent} groups along PC1 than the curved projection from \alg{Isomap}. (c)--(d)~The PCA reduced \alg{K-Means++} aligns very cleanly along the leading diagnostic gradient.}
+  \caption{Visualization comparison on \code{Heart-Statlog}. (a)~Plot of \code{number\_of\_major\_vessels} vs.\ \code{age} shows a clear gradient of increased risk above zero vessels, but there is still a lot of class mixing. (b)~Combining the clinical symptoms (\code{thal}, \code{slope}, \code{chest}) and using \alg{PCA} (42.6\% variance) results in a much cleaner separation of the \code{present} and \code{absent} groups along PC1 than the curved projection from \alg{Isomap}. (c)~On original 22D data (seed 0), \alg{K-Means++} splits top/bottom along PC2, whereas (d)~on PCA 10D data (seed 0), it aligns left/right along PC1's leading diagnostic gradient.}
   \label{fig:vis_heart}
 \end{figure}
 
 Comparing raw plots, \alg{PCA}, and \alg{Isomap} highlights three distinctions:
 \begin{itemize}
-  \item \textbf{Clearer multivariate insight than from just two raw features:} The plots of the top variance pairs (wife's age \code{wage} vs.\ \code{children} on \code{cmc}; vessel count vs.\ age on \code{Heart-Statlog}) reveal only a very weak structure. Both \alg{PCA} and \alg{Isomap} are able to combine the interactions of the multiple attributes and show quite clearly the demographic bands on \code{cmc} and the distinct left-to-right clinical gradient on \code{Heart-Statlog}.
+  \item \textbf{Clearer multivariate insight than from just two raw features:} The plots of the top variance pairs (wife's age \code{wage} vs.\ \code{children} on \code{cmc}; vessel count vs.\ age on \code{Heart-Statlog}) reveal only a very weak structure. Both \alg{PCA} and \alg{Isomap} are able to combine the interactions of the multiple attributes and show quite clearly the demographic bands on \code{cmc} and the distinct left-to-right clinical gradient on \code{Heart-Statlog}, with \alg{PCA} separating classes more cleanly along PC1 than \alg{Isomap}.
   \item \textbf{Linear global geometry vs.\ geodesic neighborhood structure:} On the inherently flat \code{TAO-Grid} \alg{PCA} maintains exact Euclidean geometry whereas \alg{Isomap} introduces some mild boundary curvature. On the mixed type data (\code{cmc}, \code{Heart-Statlog}) \alg{PCA} is highlighting the global linear axes (the clinical separation along PC1 on \code{Heart-Statlog} is very clear) whereas \alg{Isomap} is in effect turning the discrete categorical distances into very compact island strands.
-  \item \textbf{Speed and parameter sensitivity:} \alg{PCA} fits in $0.21$--$0.38$~ms across all datasets whereas \alg{Isomap} takes $38$--$1{,}431$~ms ($100\times$--$3{,}800\times$ slower) and $n_{\text{neighbors}}$ needs to be tuned carefully. Too few neighbors ($k=5$ on \code{cmc}) leads to the neighborhood graph being broken into 5 separate components. Increasing $k$ reduces geodesic stress at the cost of a rapidly increasing quadratic cost.
+  \item \textbf{Speed and parameter sensitivity:} \alg{PCA} fits in $0.21$--$0.38$~ms across all datasets whereas \alg{Isomap} takes $38$--$1{,}431$~ms ($120\times$--$5{,}100\times$ slower than Table~\ref{tab:pca_diagnostics}'s fit time) and $n_{\text{neighbors}}$ needs to be tuned carefully. Too few neighbors ($k=5$ on \code{cmc}) leads to the neighborhood graph being broken into 5 separate components. Increasing $k$ reduces geodesic stress at a higher shortest-path runtime cost ($2.5$--$3.8\times$ slower from $k=5$ to $40$ on \code{cmc} and \code{TAO-Grid}, while decreasing slightly on small \code{Heart-Statlog}).
 \end{itemize}
 
 \subsection{Comparison with Scikit-Learn \alg{PCA} Variants}
@@ -216,7 +216,7 @@ To check the numerical accuracy and to look at memory bounded and non-linear alt
 
 \begin{table}[htbp]
   \centering
-  \caption{Comparison of from-scratch covariance \alg{PCA} against scikit-learn \alg{PCA}, \alg{IncrementalPCA} (batch size 100 on \code{cmc}/\code{grid}, 67 on \code{Heart-Statlog}), and \alg{KernelPCA} (linear, RBF, polynomial).}
+  \caption{Comparison of from-scratch covariance \alg{PCA} against scikit-learn \alg{PCA}, \alg{IncrementalPCA} (batch size 100 on \code{cmc}/\code{grid}, 67 on \code{Heart-Statlog}), and \alg{KernelPCA} (linear, RBF, polynomial). Dist.\ Corr.\ is the Pearson correlation between pairwise Euclidean distances in original and embedded spaces; Time (ms) covers full \code{fit\_transform} (vs.\ \code{fit}-only in Table~\ref{tab:pca_diagnostics}).}
   \label{tab:pca_variants}
   \footnotesize
   \setlength{\tabcolsep}{4.5pt}
@@ -256,6 +256,6 @@ To check the numerical accuracy and to look at memory bounded and non-linear alt
 Three observations summarize the variant benchmark:
 \begin{itemize}
   \item \textbf{Machine precision agreement with \code{sklearn.PCA}:} Our covariance \alg{PCA} agrees with \code{sklearn.\allowbreak decomposition.\allowbreak PCA} to within $6.7{\times}10^{-16}$ to $6.1{\times}10^{-14}$ on the projections and eigenvalues, has identical variance and pairwise distance correlations ($0.977$ to $1.000$) and is $2\times$ to $3\times$ faster ($0.45$ to $1.01$~ms versus $1.40$ to $2.15$~ms) on these matrix sizes. The speedup is due to the lower wrapper overhead.
-  \item \textbf{Streaming trade-off in \code{IncrementalPCA}:} The batch updates are very close to the total retained variance (91.64\% vs.\ 91.76\% on \code{cmc}; 91.19\% vs.\ 91.62\% on \code{Heart-Statlog}) and the pairwise geometry ($\text{corr.} \ge 0.977$). There's a very small amount of axis drift and a $6\times$--$19\times$ higher small data overhead in exchange for bounded memory scalability on extremely large datasets.
-  \item \textbf{Nonlinear kernels vs.\ runtime cost in \code{KernelPCA}:} Linear \code{KernelPCA} matches Own \alg{PCA} projections on \code{cmc} ($9.2{\times}10^{-15}$) and \code{Heart-Statlog} ($1.5{\times}10^{-14}$), and rotates equivalently within \code{TAO-Grid}'s tied 2D subspace ($\text{corr.}=1.0000$), while incurring substantial regularized pre-image reconstruction error because its inverse map uses ridge regression. RBF and polynomial kernels introduce curved nonlinear embeddings (evident from lower pairwise distance correlations of $0.951$--$0.972$ on mixed data), but cost $66$--$890$~ms ($66\times$--$1{,}980\times$ slower than Own \alg{PCA}) due to $O(n^2)$ Gram-matrix eigendecomposition.
+  \item \textbf{Streaming trade-off in \code{IncrementalPCA}:} The batch updates are very close to the total retained variance (91.64\% vs.\ 91.76\% on \code{cmc}; 91.19\% vs.\ 91.62\% on \code{Heart-Statlog}) and the pairwise geometry ($\text{corr.} \ge 0.977$). Component-wise projection differences reach $0.55$--$1.57$ (from mini-batch subspace rotation and tied eigenvalues on \code{TAO-Grid}) despite closely preserving variance and pairwise distances, and small data overhead is $6\times$--$19\times$ higher in exchange for bounded memory scalability on extremely large datasets.
+  \item \textbf{Nonlinear kernels vs.\ runtime cost in \code{KernelPCA}:} Linear \code{KernelPCA} matches Own \alg{PCA} projections on \code{cmc} ($9.2{\times}10^{-15}$) and \code{Heart-Statlog} ($1.5{\times}10^{-14}$), and rotates equivalently within \code{TAO-Grid}'s tied 2D subspace ($\text{corr.}=1.0000$), while incurring substantial regularized pre-image reconstruction error because its inverse map uses ridge regression. RBF and polynomial kernels introduce curved nonlinear embeddings (evident from lower pairwise distance correlations of $0.951$--$0.972$ on mixed data), but cost $87$--$890$~ms ($86\times$--$1{,}980\times$ slower than Own \alg{PCA}'s \code{fit\_transform} time; linear kernel takes $66.6$--$625.8$~ms) due to $O(n^2)$ Gram-matrix construction and $O(n^3)$ full (or $O(kn^2)$ iterative) eigendecomposition.
 \end{itemize}

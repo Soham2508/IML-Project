@@ -10,7 +10,7 @@ Throughout every experiment, class labels are removed upon loading and are never
 \subsection{Dataset Selection and Domain Coverage}
 \label{sec:datasets}
 
-We selected three different datasets from the UCI and GALE benchmark suites to span distinct sample sizes, dimensionalities, and attribute mixes: Contraceptive Method Choice (\code{cmc})~\citep{lim2000cmc,uci_repository}, \code{TAO-Grid}~\citep{llora2001gale}, and \code{Heart-Statlog}~\citep{detrano1989heart,michie1994statlog,uci_repository}. Table~\ref{tab:datasets} summarizes their structure.
+We selected three different datasets from the UCI and GALE benchmark suites to span distinct sample sizes, dimensionalities, and attribute mixes: Contraceptive Method Choice (\code{cmc})~\citep{lim2000cmc,uci_repository}, \code{TAO-Grid}~\citep{llora2001gale}, and \code{Heart-Statlog}~\citep{detrano1989heart,michie1994statlog,uci_repository} (continuing with \code{TAO-Grid} and \code{Heart-Statlog} from Work~2 and adding \code{cmc}). Table~\ref{tab:datasets} summarizes their structure.
 
 \begin{table}[htbp]
   \centering
@@ -33,7 +33,7 @@ We selected three different datasets from the UCI and GALE benchmark suites to s
 
 The two medium-sized datasets (\code{cmc} and \code{TAO-Grid}, with 1{,}473 and 1{,}888 observations) facilitate stable scaling and sensitivity analyses, while \code{Heart-Statlog} (270 patients) tests a small-sample, higher-dimensional clinical setting. \code{TAO-Grid} is purely numerical, forming a uniform two-dimensional Yin--Yang lattice with two balanced classes. By contrast, \code{cmc} and \code{Heart-Statlog} are mixed-type problems combining continuous measurements with binary, ordinal, and nominal indicators.
 
-Crucially, raw ARFF headers do not always capture attribute semantics. On \code{Heart-Statlog}, every feature is declared numeric in the header, even though seven attributes encode discrete clinical categories: sex, fasting blood sugar, exercise-induced angina, chest pain type (codes 1--4), resting ECG (0--2), ST-segment slope (1--3), and thalassemia status (\code{thal}, coded as 3, 6, or 7). Treating unordered integer codes such as \code{thal} as metric quantities would introduce spurious numeric distances between unrelated categories.
+Crucially, raw ARFF headers do not always capture attribute semantics. On \code{Heart-Statlog}, every feature is declared numeric in the header, even though seven attributes encode discrete clinical categories: sex, fasting blood sugar, exercise-induced angina, chest pain type (codes 1--4), resting ECG (0--2), ST-segment slope (1--3), and thalassemia status (\code{thal}, coded as 3, 6, or 7). Treating unordered integer codes such as \code{thal} as metric quantities would introduce spurious numeric distances between unrelated categories; resolving these seven coded predictors accordingly makes \code{Heart-Statlog} a mixed dataset alongside \code{cmc} (satisfying the two mixed-type dataset requirement alongside purely numeric \code{TAO-Grid}).
 
 \subsection{Shared Preprocessing and Representation Views}
 \label{sec:preprocessing}
