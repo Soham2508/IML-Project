@@ -98,7 +98,7 @@ Table~\ref{tab:dbscan_metric} also demonstrates just how fragile \alg{DBSCAN}'s 
 
 For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one way interaction: as long as the CF tree has at least $K$ leaves then $K$ controls the partition (Silhouette shift is no more than $0.063$ across the thresholds on \code{cmc} and no more than $0.052$ on \code{Heart-Statlog}) and \code{branching\_factor} has a maximum effect on the Silhouette of $0.010$. Once the leaves fall below $K$ (only observed on the 2D \code{TAO-Grid} where \code{threshold} $= 0.2, 0.3, 0.5$ results in clusters of $5, 3, 1$ respectively) then it is the \code{threshold} that determines the level of granularity.
 
-Because the CF trees are inserting the points in sequence we're testing insertion order stability across 10 random row permutations in Table~\ref{tab:birch_order}. The coarse 2D trees (\code{TAO-Grid}) are very order dependent (minimum pairwise ARI $0.01$), the fine trees (\code{TAO-Grid}) are very stable (pairwise ARI $0.96$).
+Because the CF trees are inserting the points in sequence we're testing insertion order stability across 10 random row permutations in Table~\ref{tab:birch_order}. The coarse 2D trees (\code{TAO-Grid}) are very order dependent (minimum pairwise ARI $0.01$), whereas the fine trees (\code{cmc}) are very stable (pairwise ARI $0.96$).
 
 \begin{table}[!htb]
   \centering
