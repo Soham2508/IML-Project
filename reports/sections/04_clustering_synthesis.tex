@@ -185,9 +185,33 @@ The study supports six findings:
 \subsection{Disagreement Between Validation Metrics}
 \label{sec:metric_disagreement}
 
-Validation metrics agree only nominally on \code{cmc} and disagree sharply on \code{TAO-Grid} and \code{Heart-Statlog}. On \code{cmc}, Silhouette ($0.4942$), DBI ($0.7338$), ARI ($0.0367$), and Purity ($0.4725$) all pick \alg{DBSCAN} ($K=10$), while Calinski--Harabasz prefers a coarser 3-cluster \alg{DBSCAN} partition ($\text{CH}=730.9$), because CH rewards global variance reduction with fewer clusters. This consensus is weaker than it looks: the internal metrics exclude \alg{DBSCAN}'s 27.8\% noise, every ARI on \code{cmc} is near chance ($0.018$--$0.037$), and Purity rises mechanically with the number of clusters.
+Table~\ref{tab:metric_disagreement} shows which setting each metric would pick out of all eligible runs (all six algorithms, $2 \le K \le 15$, at most 30\% noise). The metrics rarely agree: the three internal metrics never pick the same overall winner, and even within one algorithm they agree in only 3 of the 18 algorithm--dataset cases.
 
-Each metric picks a different winner on \code{TAO-Grid}: Silhouette selects $K=3$ (\alg{K-Prototypes}, \alg{K-Means}, and \alg{K-Means++}, $0.3723$ in the main sweep), DBI picks \alg{FCM} at $C=7$ ($0.7534$), CH picks \alg{FCM} at $C=8$ ($1{,}742$), Purity peaks at \alg{FCM} $C=4$ ($0.8555$), and ARI peaks at \alg{BIRCH} $K=2$ ($0.4709$ in the main sweep, not reproduced on rerun; Section~\ref{sec:res_grid}). The same happens on \code{Heart-Statlog}, where Silhouette favors \alg{BIRCH} $K=8$ ($0.1955$, ARI $0.1264$), DBI favors \alg{DBSCAN} $K=2$ ($1.2030$, ARI $0.0209$), CH favors \alg{FCM} $C=2$ ($67.3$, ARI $0.3849$), and both ARI ($0.4422$) and Purity ($0.8333$) favor \alg{K-Prototypes} $K=2$, $\gamma=0.1$. These discrepancies show that internal indices measure Euclidean compactness and separation, which can diverge from one another and from the true classes, so several complementary metrics and confusion matrices are needed.
+\begin{table}[htbp]
+  \centering
+  \caption{Setting picked by each metric on each dataset (eligible runs of all algorithms). Each cell shows the algorithm, its $K$ (or $C$), and the ARI of that run. $^{\dagger}$Main sweep; the follow-up rerun gives ARI $0.211$ (Section~\ref{sec:res_grid}). $^{\ddagger}$Tied with \alg{K-Prototypes} $K{=}2$ (Purity $0.833$, ARI $0.442$).}
+  \label{tab:metric_disagreement}
+  \small
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \textbf{Metric} & \code{cmc} & \code{TAO-Grid} & \code{Heart-Statlog} \\
+    \midrule
+    Silhouette $\uparrow$ & \alg{DBSCAN} 10 (0.037) & \alg{K-Prototypes} 3 (0.249) & \alg{BIRCH} 8 (0.126) \\
+    DBI $\downarrow$      & \alg{DBSCAN} 10 (0.037) & \alg{FCM} 7 (0.131)          & \alg{DBSCAN} 2 (0.021) \\
+    CH $\uparrow$         & \alg{DBSCAN} 3 (0.016)  & \alg{FCM} 8 (0.115)          & \alg{FCM} 2 (0.385) \\
+    \midrule
+    ARI $\uparrow$        & \alg{DBSCAN} 10 (0.037) & \alg{BIRCH} 2$^{\dagger}$ (0.471) & \alg{K-Prototypes} 2 (0.442) \\
+    Purity $\uparrow$     & \alg{DBSCAN} 10 (0.037) & \alg{FCM} 4 (0.262)          & \alg{FCM} 3$^{\ddagger}$ (0.304) \\
+    F-measure $\uparrow$  & \alg{K-Means++} 2 (0.028) & \alg{BIRCH} 2$^{\dagger}$ (0.471) & \alg{K-Prototypes} 2 (0.442) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+On \code{cmc}, Silhouette, DBI, ARI and Purity pick the same \alg{DBSCAN} run ($K=10$), but this agreement is weaker than it looks. The internal metrics ignore its 27.8\% noise, its ARI ($0.037$) is close to random, and its Purity ($0.473$) is only a little above the $0.427$ we would get by putting every woman in one cluster. CH prefers a coarser 3-cluster \alg{DBSCAN} run, and the F-measure prefers \alg{K-Means++} with $K=2$.
+
+On \code{TAO-Grid}, the internal metrics each pick a different number of clusters (3, 7 and 8). ARI and the F-measure both pick \alg{BIRCH} with $K=2$, the true number of classes, although this run did not reproduce in the follow-up study. Purity picks 4 clusters, which shows how it favours splitting. On \code{Heart-Statlog}, the internal metrics pick three different algorithms, and only CH's choice (\alg{FCM}, $C=2$, ARI $0.385$) comes close to the real diagnosis. ARI and the F-measure both pick \alg{K-Prototypes} ($K=2$, $\gamma=0.1$).
+
+The takeaway is that a good-looking clustering is not always a meaningful one: internal metrics reward compact, well-separated groups, and those groups do not have to match the classes. This is why we report several metrics side by side and check them against the labels.
 
 \subsection{Computational Cost and Scalability}
 
