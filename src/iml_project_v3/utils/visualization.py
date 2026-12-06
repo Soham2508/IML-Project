@@ -42,6 +42,14 @@ __all__ = ["DEFAULT_DPI", "ClusteringVisualizer", "cluster_color_map", "scatter_
 DEFAULT_DPI = 300
 _NOISE_COLOR = "gray"
 _NOISE_MARKER = "x"
+_PLOT_RC_PARAMS = {
+    "font.size": 12,
+    "axes.titlesize": 13,
+    "axes.labelsize": 12,
+    "xtick.labelsize": 11,
+    "ytick.labelsize": 11,
+    "legend.fontsize": 11,
+}
 
 
 def cluster_color_map(unique_labels: list[Any]) -> dict[Any, Any]:
@@ -110,14 +118,15 @@ def _figure_canvas(
     bbox_inches: str | None = None,
 ) -> Iterator[Figure]:
     """Headless figure; on a clean exit it is laid out and saved, and it is always cleared."""
-    fig = Figure(figsize=figsize)
-    FigureCanvasAgg(fig)
-    try:
-        yield fig
-        fig.tight_layout()
-        fig.savefig(save_path, dpi=dpi, bbox_inches=bbox_inches)
-    finally:
-        fig.clear()
+    with matplotlib.rc_context(_PLOT_RC_PARAMS):
+        fig = Figure(figsize=figsize)
+        FigureCanvasAgg(fig)
+        try:
+            yield fig
+            fig.tight_layout()
+            fig.savefig(save_path, dpi=dpi, bbox_inches=bbox_inches)
+        finally:
+            fig.clear()
 
 
 class ClusteringVisualizer:
@@ -382,14 +391,15 @@ class ClusteringVisualizer:
             fig.colorbar(image, ax=ax, label="Samples")
             ax.set_xticks(range(counts.shape[1]), [str(c) for c in cluster_labels])
             ax.set_yticks(range(counts.shape[0]), [str(c) for c in class_labels])
-            ax.set_xlabel(f"Cluster ({NOISE_LABEL} = noise)")
+            has_noise = any(is_noise_label(c) for c in cluster_labels)
+            ax.set_xlabel(f"Cluster ({NOISE_LABEL} = noise)" if has_noise else "Cluster")
             ax.set_ylabel("True class")
             ax.set_title(title)
             threshold = counts.max() / 2 if counts.max() > 0 else 0
             if counts.size <= 400:
                 for (i, j), value in np.ndenumerate(counts):
                     ax.text(
-                        j, i, f"{int(value)}", ha="center", va="center", fontsize=8,
+                        j, i, f"{int(value)}", ha="center", va="center", fontsize=11,
                         color="white" if value > threshold else "black",
                     )
         return out_path

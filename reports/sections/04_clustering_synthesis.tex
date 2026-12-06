@@ -1,23 +1,23 @@
 \section{Cross-Dataset Clustering Synthesis, Sensitivity, and Scalability}
 \label{sec:synthesis}
 
-Synthesizing results across all three benchmarks reveals how attribute types, hyperparameter interactions, initialization, metric disagreement, and algorithmic complexity govern real-world performance.
+Synthesizing the results across all three benchmarks shows us how attribute type, hyperparameter interaction, initialization, metric disagreement and algorithmic complexity all affect real world performance.
 
 \subsection{Algorithm Suitability by Data Type and Practical Trade-Offs}
 
 \begin{itemize}
-  \item \textbf{Purely numerical data (\code{TAO-Grid}):} When features are continuous and comparable in scale, centroid, fuzzy, and hierarchical methods (\alg{FCM}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes}, and \alg{BIRCH}) converge to essentially equivalent 3-cluster Voronoi partitions. Here, speed and stability decide the trade-off: \alg{BIRCH} finishes roughly $13\times$ faster than \alg{FCM} ($0.019$ vs.\ $0.248$~s) with slightly higher Purity, whereas \alg{K-Means++} matches \alg{K-Means} quality in 12\% fewer iterations at $K=3$ ($25.3$ vs.\ $28.8$; $10\%$ averaged across $K=2$--$10$, Table~\ref{tab:km_vs_kmpp}). \alg{DBSCAN} is not well suited when observations span a uniform lattice with no low-density separating valleys.
-  \item \textbf{Mixed numeric and categorical data (\code{cmc}, \code{Heart-Statlog}):} Both \alg{FCM} ($m=1.5$, \code{random\_centers}) and \alg{K-Prototypes} shine on mixed domains. \alg{FCM} delivers fast execution ($2.7$--$5.7$~ms), zero seed variance, and strong class alignment on \code{Heart-Statlog}. \alg{K-Prototypes} avoids sparse binary expansion altogether and, once $\gamma$ is tuned ($\gamma=0.1$), achieves the highest clinical agreement of the entire study ($\text{ARI}=0.4422$, Purity $83.33\%$, F1 $0.7277$), justifying its slightly higher online update runtime ($17.7$~ms) when interpretability within native domain units matters.
-  \item \textbf{Purely categorical data (methodological note):} Although all three evaluated datasets contain numeric predictors, purely categorical datasets represent the limiting case where Euclidean variance loses geometric meaning and one-hot encoding induces orthogonal distances between every pair of distinct categories. In that regime, \alg{K-Prototypes} collapses purely to Huang's \alg{K-Modes} algorithm~\citep{huang1998kmodes} (omitting the numeric term and clustering directly via matching dissimilarity and category modes), making it far preferable to standard \alg{K-Means} or \alg{FCM} on discrete nominal tables.
+  \item \textbf{Purely numerical data (\code{TAO-Grid}):} When the features are continuous and on a comparable scale the centroid, fuzzy and hierarchical methods (\alg{FCM}, \alg{K-Means}, \alg{K-Means++}, \alg{K-Prototypes} and \alg{BIRCH}) all produce essentially identical 3-cluster Voronoi partitions. The trade-off here is between speed and stability. \alg{BIRCH} is around $13\times$ faster than \alg{FCM} ($0.019$ vs.\ $0.248$~s) and has a slightly higher Purity. \alg{K-Means++} achieves the same quality as \alg{K-Means} in 12\% fewer iterations at $K=3$ ($25.3$ vs.\ $28.8$; $10\%$ averaged across $K=2$ to $10$, Table~\ref{tab:km_vs_kmpp}). \alg{DBSCAN} is not really well suited to the case where the observations are spread out over a uniform lattice with no low density separating valleys.
+  \item \textbf{Mixed numeric and categorical data (\code{cmc}, \code{Heart-Statlog}):} Both \alg{FCM} ($m=1.5$, \code{random\_centers}) and \alg{K-Prototypes} perform well in the mixed domain. \alg{FCM} is very fast ($2.7$--$5.7$~ms), has no seed variance and strong class alignment on \code{Heart-Statlog}. \alg{K-Prototypes} completely sidesteps the sparse binary expansion and in post-hoc evaluation reaches the highest clinical agreement on \code{Heart-Statlog} at $\gamma=0.1$ ($\text{ARI}=0.4422$, Purity $83.33\%$, F1 $0.7277$, versus $0.3665$ at the label-free $\gamma=0.5$), at a higher online update runtime ($17.7$~ms vs.\ $2.7$~ms for \alg{FCM}, $6.5\times$) when the requirement for interpretability in the native domain is important.
+  \item \textbf{Purely categorical data (methodological note):} All three of the datasets we evaluated contain numeric predictors. Purely categorical data is the extreme case where the notion of Euclidean variance becomes meaningless and one-hot encoding results in orthogonal indicator vectors with equal pairwise distances between every pair of distinct categories. In that case \alg{K-Prototypes} simply reduces to Huang's \alg{K-Modes} algorithm~\citep{huang1998kmodes} (dropping the numeric component and clustering purely via matching dissimilarity and category modes), making it better suited in the literature than standard \alg{K-Means} or \alg{FCM} on discrete nominal tables (though not empirically tested here).
 \end{itemize}
 
 \subsection{Systematic Tuning, Parameter Influence, and Dataset Specificity}
 
-Using our label-free protocol (grid search coupled with Silhouette screening, SSE elbow curves, seed-stability ARI, and fuzzy validity indices), Table~\ref{tab:param_influence} ranks hyperparameter influence by Silhouette spread across tested levels.
+Using our label free protocol (grid search plus Silhouette screening, SSE elbow curves, seed stability ARI and fuzzy validity indices) we rank the influence of each hyperparameter on Silhouette spread over the range of values tested (see Table~\ref{tab:param_influence}).
 
 \begin{table}[htbp]
   \centering
-  \caption{Hyperparameter influence per algorithm and dataset, measured by the Silhouette spread ($\Delta\text{Sil} = \max - \min$ of group-averaged Silhouette across parameter values). Degenerate runs with $<2$ clusters are excluded, and \alg{DBSCAN} scores cover non-noise points.}
+  \caption{Hyperparameter influence per algorithm and dataset as measured by the Silhouette spread ($\Delta\text{Sil} = \max - \min$ of group-averaged Silhouette across parameter values). Runs that are degenerate with less than 2 clusters are excluded and \alg{DBSCAN} scores are taken on the non-noise points.}
   \label{tab:param_influence}
   \small
   \setlength{\tabcolsep}{4pt}
@@ -41,9 +41,9 @@ Using our label-free protocol (grid search coupled with Silhouette screening, SS
 
 Crucially, optimal parameters are strictly \textbf{dataset-specific rather than transferable}:
 \begin{itemize}
-  \item \textbf{Neighborhood scale ($\varepsilon$) and dimensionality:} \alg{DBSCAN} exhibits the widest Silhouette sensitivity ($\Delta\text{Sil} = 0.40$--$0.87$) because overly small $\varepsilon$ isolates all but tight core modes as noise. Its selected Euclidean radius shifts $3.6\times$ between \code{cmc} ($\varepsilon=0.412$, \code{minPts}=20) and \code{Heart-Statlog} ($\varepsilon=1.496$, \code{minPts}=3) due to dimensionality ($12$ vs.\ $22$) and discrete vs.\ continuous spacing.
-  \item \textbf{CF radius (\code{threshold}) granularity:} In scaled $[0,1]^d$ coordinates, the same threshold is far coarser in 2D than in 12D or 22D. In the absence of global merging ($B=10$), raising \code{threshold} from $0.05$ to $0.5$ shrinks CF leaves from $1{,}073 \to 70$ on \code{cmc} and $268 \to 131$ on \code{Heart-Statlog}, whereas on 2D \code{TAO-Grid} leaves collapse from $104 \to 1$. Thus $K$ governs mixed datasets while \code{threshold} caps low-dimensional cluster counts.
-  \item \textbf{Cluster count ($K$) and mixed weight ($\gamma$):} Silhouette consistently prefers $K=3$ on \code{cmc} and \code{TAO-Grid} and $K=2$ on \code{Heart-Statlog} across partitional/fuzzy models, whereas \alg{K-Prototypes}' $\gamma$ is data-dependent: $\gamma=0.5$ maximizes Euclidean Silhouette on mixed datasets, $\gamma=0.1$ best preserves clinical signal on \code{Heart-Statlog}, and $\gamma$ has zero effect on purely numeric \code{TAO-Grid}.
+  \item \textbf{Neighborhood scale ($\varepsilon$) and dimensionality:} \alg{DBSCAN} has the greatest Silhouette sensitivity ($\Delta\text{Sil} = 0.40$--$0.87$) as very small values of $\varepsilon$ will result in all but the tightest core modes being isolated as noise. The selected Euclidean radius varies by a factor of $3.6$ between \code{cmc} ($\varepsilon=0.412$, \code{minPts}=20) and \code{Heart-Statlog} ($\varepsilon=1.496$, \code{minPts}=3) due to the difference in dimensionality ($12$ vs.\ $22$) and the discrete vs.\ continuous nature of the spacing.
+  \item \textbf{CF radius (\code{threshold}) granularity:} In scaled $[0,1]^d$ coordinates the same threshold is vastly coarser in 2D than it is in 12D or 22D. With no global merging (\code{n\_clusters=None}, $B=10$) the effect of increasing \code{threshold} from $0.05$ to $0.5$ is to go from $1{,}073 \to 70$ CF leaves on \code{cmc} and $268 \to 131$ on \code{Heart-Statlog}, whereas on 2D \code{TAO-Grid} the number of CF leaves collapses from $104 \to 1$. So $K$ dominates on \code{cmc}, whereas \code{threshold} leads on \code{Heart-Statlog} ($0.054$ vs.\ $0.037$, Table~\ref{tab:param_influence}) and caps the number of CF leaves in 2D.
+  \item \textbf{Cluster count ($K$) and mixed weight ($\gamma$):} Silhouette consistently prefers $K=3$ on \code{cmc} and \code{TAO-Grid} and $K=2$ on \code{Heart-Statlog} across Euclidean partitional/fuzzy models (while \alg{K-Prototypes} selects $K=2$ on \code{cmc}), whereas \alg{K-Prototypes}' $\gamma$ is data-dependent: $\gamma=0.5$ maximizes Euclidean Silhouette on mixed datasets, post-hoc clinical alignment on \code{Heart-Statlog} peaks at $\gamma=0.1$, and $\gamma$ has zero effect on purely numeric \code{TAO-Grid}.
 \end{itemize}
 
 \subsection{\alg{DBSCAN} and \alg{BIRCH}: Parameter Interactions}
@@ -52,15 +52,15 @@ Crucially, optimal parameters are strictly \textbf{dataset-specific rather than 
 \begin{figure}[!htb]
   \centering
   \includegraphics[width=0.90\linewidth]{diagnostics/dbscan_params.pdf}
-  \caption{\alg{DBSCAN} parameter interactions under Euclidean distance: cluster count (log scale), noise share, and non-noise Silhouette versus $\varepsilon$ across \code{minPts}. Filled points satisfy $2 \le K \le 15$ and noise $\le 30\%$.}
+  \caption{\alg{DBSCAN} parameter interactions under Euclidean distance: cluster count (log scale), noise share and non-noise Silhouette vs.\ $\varepsilon$ over \code{minPts}. Filled points are those with $2 \le K \le 15$ and noise $\le 30\%$.}
   \label{fig:dbscan_params}
 \end{figure}
 
-Figure~\ref{fig:dbscan_params} and Table~\ref{tab:dbscan_metric} expose two coupled density interactions. First, noise falls monotonically as $\varepsilon$ expands, while cluster count rises to a fragmentation peak (up to 85 tiny clusters on \code{cmc}) before merging toward a single component; internal Silhouette peaks precisely where 86\%--96\% of points are discarded as noise, making an explicit noise cap mandatory. Increasing \code{minPts} shifts every curve rightward and dampens fragmentation.
+Figure~\ref{fig:dbscan_params} and Table~\ref{tab:dbscan_metric} show two interrelated density effects. Firstly, noise decreases monotonically as $\varepsilon$ is increased, whilst the number of clusters increases to a peak level of fragmentation (up to 85 very small clusters on \code{cmc}) before then merging down to a single cluster. The internal Silhouette score peaks precisely at the point where 86--96\% of the points are being thrown away as noise, which makes an explicit noise threshold absolutely essential. Increasing \code{minPts} shifts all the curves to the right and reduces the degree of fragmentation.
 
 \begin{table}[!htb]
   \centering
-  \caption{Best eligible \alg{DBSCAN} configuration per distance metric alongside alternative noise caps and the $\text{minPts}=2d$ rule~\citep{sander1998gdbscan}. Silhouette covers non-noise points only.}
+  \caption{Best eligible \alg{DBSCAN} configuration per distance metric along with alternative noise caps and the $\text{minPts}=2d$ rule~\citep{sander1998gdbscan}. Silhouette covers only the non-noise points.}
   \label{tab:dbscan_metric}
   \footnotesize
   \setlength{\tabcolsep}{4.5pt}
@@ -87,22 +87,22 @@ Figure~\ref{fig:dbscan_params} and Table~\ref{tab:dbscan_metric} expose two coup
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:dbscan_metric} further highlights how fragile \alg{DBSCAN}'s model selection is to constraints: switching noise caps (20\% on \code{cmc}, 40\% on \code{Heart-Statlog}) replaces winners with 15-cluster solutions, switching to cosine metric on \code{Heart-Statlog} lifts ARI to $0.215$, and raising \code{minPts} to $2d=44$ transforms \code{Heart-Statlog} from a degenerate split into a clinically competitive partition ($\text{ARI}=0.307$).
+Table~\ref{tab:dbscan_metric} also demonstrates just how fragile \alg{DBSCAN}'s model selection is to the choice of constraints: changing the noise caps (20\% on \code{cmc}, 40\% on \code{Heart-Statlog}) sees the winners all go and we end up with 15 cluster solutions. Switching to the cosine metric on \code{Heart-Statlog} takes the ARI up to $0.215$ and increasing \code{minPts} to $2d=44$ turns the \code{Heart-Statlog} degenerate split into a clinically viable partition ($\text{ARI}=0.307$).
 
 \begin{figure}[!htb]
   \centering
   \includegraphics[width=\linewidth]{diagnostics/birch_params.pdf}
-  \caption{\alg{BIRCH} Silhouette across (\code{threshold}, $K$) pairs (averaged over $B \in \{10,25,50\}$; ``(K=$k$)'' denotes leaf-capped outputs) alongside raw CF leaf counts without global merging (right, log scale).}
+  \caption{\alg{BIRCH} Silhouette across (\code{threshold}, $K$) pairs (averaged over $B \in \{10,25,50\}$; ``(K=$k$)'' denotes leaf capped outputs) together with the raw CF leaf counts (no global merging) (right, log scale).}
   \label{fig:birch_params}
 \end{figure}
 
-For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one-way interaction: while the CF tree retains at least $K$ leaves, $K$ controls the partition (Silhouette shifts by $\le 0.063$ across thresholds on \code{cmc} and $\le 0.052$ on \code{Heart-Statlog}), and \code{branching\_factor} varies mean Silhouette by at most $0.010$. Once leaves fall below $K$; observed only on 2D \code{TAO-Grid}, where \code{threshold} $=0.2, 0.3, 0.5$ caps clusters at $5, 3, 1$; \code{threshold} dictates granularity.
+For \alg{BIRCH}, Figure~\ref{fig:birch_params} confirms a one way interaction: as long as the CF tree has at least $K$ leaves then $K$ controls the partition (Silhouette shift is no more than $0.063$ across the thresholds on \code{cmc} and no more than $0.052$ on \code{Heart-Statlog}) and \code{branching\_factor} has a maximum effect on the Silhouette of $0.010$. Once the leaves fall below $K$ (only observed on the 2D \code{TAO-Grid} where \code{threshold} $= 0.2, 0.3, 0.5$ results in clusters of $5, 3, 1$ respectively) then it is the \code{threshold} that determines the level of granularity.
 
-Because CF trees insert points sequentially, Table~\ref{tab:birch_order} tests insertion-order stability across 10 random row permutations. Coarse 2D trees (\code{TAO-Grid}) prove highly order-dependent (minimum pairwise ARI $0.01$), whereas fine trees (\code{cmc}, hundreds of leaves) remain strongly consistent (pairwise ARI $0.96$).
+Because the CF trees are inserting the points in sequence we're testing insertion order stability across 10 random row permutations in Table~\ref{tab:birch_order}. The coarse 2D trees (\code{TAO-Grid}) are very order dependent (minimum pairwise ARI $0.01$), whereas the fine trees (\code{cmc}) are very stable (pairwise ARI $0.96$).
 
 \begin{table}[!htb]
   \centering
-  \caption{\alg{BIRCH} sensitivity to insertion order across 10 random row permutations ($\text{mean} \pm \text{std}$, plus mean and minimum pairwise ARI between permuted partitions).}
+  \caption{\alg{BIRCH} sensitivity to insertion order over 10 random row permutations ($\text{mean} \pm \text{std}$, plus mean and minimum pairwise ARI between the permuted partitions).}
   \label{tab:birch_order}
   \small
   \begin{tabular}{@{}l l c c c@{}}
@@ -122,11 +122,11 @@ Because CF trees insert points sequentially, Table~\ref{tab:birch_order} tests i
 \begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/kmeans_k_selection.pdf}
-  \caption{Label-free $K$ selection for own \alg{K-Means} (squared Euclidean, 10 seeds): Silhouette ($\text{mean} \pm \text{std}$, top) and SSE elbow curves (bottom). Only \code{TAO-Grid} exhibits a distinct, zero-variance peak at $K=3$.}
+  \caption{Label-free $K$ selection for own \alg{K-Means} (squared Euclidean, 10 seeds): Silhouette ($\text{mean} \pm \text{std}$, top) and SSE elbow curves (bottom). Only \code{TAO-Grid} has a clear, zero-variance peak at $K=3$.}
   \label{fig:kmeans_k}
 \end{figure}
 
-Figure~\ref{fig:kmeans_k} shows how Silhouette and SSE elbow methods complement each other. Silhouette picks $K=3$ decisively on \code{TAO-Grid} ($\text{std} < 0.001$), whereas on \code{cmc} ($K=3$ vs.\ $4$) and \code{Heart-Statlog} (flat $0.161$--$0.182$ span) differences fall within one seed standard deviation. SSE curves lack sharp elbows, though their steepest drops ($-26\%$ at $K=3$ on \code{cmc}, $-38\%$ on \code{TAO-Grid}) corroborate Silhouette. Notably, optimal geometric $K$ matches class counts on \code{cmc} (3) and \code{Heart-Statlog} (2) but not on \code{TAO-Grid} (3 Voronoi cells for 2 intertwined spirals).
+Figure~\ref{fig:kmeans_k} illustrates how the Silhouette and SSE elbow methods work in tandem. Silhouette is very decisive in choosing $K=3$ on \code{TAO-Grid} ($\text{std} < 0.001$), whereas on \code{cmc} ($K=3$ vs.\ $K=4$) and \code{Heart-Statlog} (a very flat span from $0.161$ to $0.182$) the difference between the two is within one seed standard deviation. The SSE curves decay smoothly without a sharp knee, though the largest drops in SSE (a drop of $-26\%$ at $K=3$ on \code{cmc}, $-38\%$ on \code{TAO-Grid}) do support the Silhouette. Of interest is that the optimal geometric $K$ matches the number of classes on \code{cmc} (3) and \code{Heart-Statlog} (2) but not on \code{TAO-Grid} (3 Voronoi cells for 2 intertwined Yin--Yang lobes).
 
 \begin{table}[!htb]
   \centering
@@ -150,54 +150,54 @@ Figure~\ref{fig:kmeans_k} shows how Silhouette and SSE elbow methods complement 
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:km_vs_kmpp} confirms that \alg{K-Means++} strictly improves both minimized objective and Silhouette on \textbf{every dataset--metric pair}, cuts squared-Euclidean iterations by 20\% on \code{cmc} and 10\% on \code{TAO-Grid}, and boosts $K=2$ clinical ARI on \code{Heart-Statlog} by 32\% ($0.228 \to 0.301$) by spacing initial centers apart.
+Table~\ref{tab:km_vs_kmpp} shows that \alg{K-Means++} strictly outperforms \alg{K-Means} on every dataset--metric combination (better objective, better Silhouette), reduces squared Euclidean iterations by 20\% on \code{cmc} and 10\% on \code{TAO-Grid} and increases the $K=2$ clinical ARI on \code{Heart-Statlog} by 32\% (from $0.228$ to $0.301$) by spreading the initial centers out.
 
-Comparing distance metrics, $L_1$ (\alg{K-Medians}) converges in roughly half as many iterations ($4.2$ vs.\ $10.7$ on \code{cmc}; $4.7$ vs.\ $7.4$ on \code{Heart-Statlog}) because 100\% (\code{cmc}) and 99.96\% (\code{Heart-Statlog}) of binary/one-hot median coordinates snap onto $0/1$ hypercube corners. Even when rescored using Manhattan Silhouette in our diagnostics, squared Euclidean retains higher cluster separation ($0.367$ vs.\ $0.318$ on \code{cmc}; $0.235$ vs.\ $0.206$ on \code{Heart-Statlog}).
+When comparing the distance metrics, $L_1$ (\alg{K-Medians}) converges in 36--60\% fewer iterations ($4.2$ vs.\ $10.7$ on \code{cmc}; $4.7$ vs.\ $7.4$ on \code{Heart-Statlog}) as 100\% (\code{cmc}) and 99.96\% (\code{Heart-Statlog}) of the binary/one-hot median coordinates end up on the $0/1$ hypercube corners. Even when we rescored using the Manhattan Silhouette in our diagnostics, the squared Euclidean still has the better cluster separation ($0.367$ vs.\ $0.318$ on \code{cmc}; $0.235$ vs.\ $0.206$ on \code{Heart-Statlog}).
 
 \subsection{\alg{Fuzzy C-Means}: Optimizing \texorpdfstring{$C$}{C}, Fuzzifier \texorpdfstring{$m$}{m}, and Prototype Collapse}
 \label{sec:fcm_study}
 
-We tested all nine cluster counts $C \in \{2,\dots,10\}$ across $m \in \{1.5, 2.0, 2.5, 3.0\}$ in the main sweep and extended diagnostics down to $m \in \{1.1, 1.25\}$ (\code{max\_iter} $= 1{,}000$; Figure~\ref{fig:fcm_study}). Silhouette at $m=1.5$ selects $C=3$ on \code{cmc}, $C=3$ on \code{TAO-Grid}, and $C=2$ on \code{Heart-Statlog}.
+We tested all nine cluster counts $C \in \{2,\dots,10\}$ across $m \in \{1.5, 2.0, 2.5, 3.0\}$ in the main sweep and did extended diagnostics down to $m \in \{1.1, 1.25\}$ (\code{max\_iter} $= 1{,}000$; Figure~\ref{fig:fcm_study}). Silhouette at $m=1.5$ gives $C=3$ on \code{cmc}, $C=3$ on \code{TAO-Grid} and $C=2$ on \code{Heart-Statlog}.
 
 \begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/fcm_m_study.pdf}
-  \caption{\alg{FCM} behavior across $C \in \{2,\dots,10\}$ and six fuzzifiers (\code{random\_centers}, 10 seeds): crisp Silhouette (top), non-empty clusters against requested $C$ (middle), and fraction of fuzzy points with max membership $< 0.9$ (bottom). At $m \ge 2.5$ on \code{Heart-Statlog}, extra prototypes collapse to leave only 2 effective clusters.}
+  \caption{\alg{FCM} behavior over $C \in \{2,\dots,10\}$ and six fuzzifiers (\code{random\_centers}, 10 seeds): Crisp Silhouette (top), non-empty clusters vs.\ requested $C$ (middle) and fraction of fuzzy points with max membership $< 0.9$ (bottom). At $m \ge 2.5$ on \code{Heart-Statlog} we see the extra prototypes collapsing to leave just 2 effective clusters.}
   \label{fig:fcm_study}
 \end{figure}
 
 \begin{itemize}
   \item \textbf{Fuzzifier $m$ governs membership softness, not crisp labels:} Across $m=1.25$--$2.5$ on \code{cmc} ($C=3$), argmax partitions remain nearly identical (Silhouette $0.3825$--$0.3826$, agreement ARI $0.975$--$0.996$), yet the share of uncertain points (max membership $<0.9$) climbs from 5\% to 100\% while normalized PC falls from $0.931$ to $0.103$. Hard Silhouette alone is therefore blind to $m$.
-  \item \textbf{Partial prototype loss vs.\ severe collapse in higher dimensions:} Distinguishing onset from extreme collapse clarifies Figure~\ref{fig:fcm_study} (middle): on 22D \code{Heart-Statlog}, partial prototype loss begins at $m=2.0$; capping effective clusters at $3$ for all $C \ge 3$; and escalates to severe collapse down to $2$ effective clusters across every requested $C$ for $m \ge 2.5$ (median XB $\ge 10^{10}$). On 12D \code{cmc}, prototype loss grows gradually at larger $C$ rather than collapsing to two everywhere: effective clusters drop to $6.0$--$8.3$ for $C \ge 7$ at $m=2.0$, $5.0$--$6.0$ for $C \ge 6$ at $m=2.5$, and $2.1$--$6.2$ across $C=3$--$10$ at $m=3.0$. Conversely, 2D \code{TAO-Grid} preserves every requested cluster count across all tested $m$.
-  \item \textbf{Selection of $m=1.5$ and dataset-dependent stability:} Lower fuzziness ($m=1.1$) reverts toward crisp \alg{K-Means} local optima (seed std $0.034$ on \code{cmc}). We select $m=1.5$; the lower endpoint of Pal and Bezdek's $[1.5, 2.5]$ range~\citep{pal1995fcmvalidity}; explicitly because it is the largest tested fuzzifier that preserves every requested cluster count ($C=2$--$10$) across all three datasets, delivering the strongest Silhouette and cluster-validity trade-off without prototype loss. Initialization stability remains dataset-dependent: whereas the selected \alg{FCM} configurations on \code{cmc} and \code{Heart-Statlog} exhibit zero reported variability across seeds, \code{TAO-Grid} retains measurable seed-to-seed variation ($\text{ARI} = 0.2539 \pm 0.0114$, Table~\ref{tab:best_grid}).
-  \item \textbf{Crisp vs.\ fuzzy validity agreement on $C$:} At $m=1.5$, fuzzy indices (XB and normalized PC) agree with Silhouette at $C=3$ on \code{cmc} ($0.388$ and $0.678$), while preferring finer subdivisions elsewhere ($C=7$ on \code{TAO-Grid}; $C=10$ on \code{Heart-Statlog}).
+  \item \textbf{Partial prototype loss vs.\ severe collapse in higher dimensions:} The distinction between onset and extreme collapse is very clear in Figure~\ref{fig:fcm_study} (middle). On 22D \code{Heart-Statlog} we see partial prototype loss starting at $m=2.0$; capping effective clusters at 3 for all $C \ge 3$; and then progressing to severe collapse down to 2 effective clusters across every requested $C$ for $m \ge 2.5$ (median XB $\ge 10^{10}$). On 12D \code{cmc} the prototype loss grows quite gradually at larger $C$ rather than collapsing to two everywhere: effective clusters go down to $6.0$--$8.3$ for $C \ge 7$ at $m=2.0$, $5.0$--$6.0$ for $C \ge 6$ at $m=2.5$ and $2.1$--$6.2$ across $C=3$ to $10$ at $m=3.0$. In contrast on 2D \code{TAO-Grid} we maintain all of the requested cluster counts across all of the tested $m$.
+  \item \textbf{Selection of $m=1.5$ and dataset-dependent stability:} Lower fuzziness ($m=1.1$) tends to revert back to the crisp \alg{K-Means} local optima (seed std $0.034$ on \code{cmc}). We go with $m=1.5$; that's the lower end of the $[1.5, 2.5]$ range proposed by Pal and Bezdek~\citep{pal1995fcmvalidity}. We make that choice specifically as it is the largest fuzzifier that we have tested which maintains all of the required cluster counts ($C=2$ to $10$) across all three datasets, providing the best possible trade-off between Silhouette and cluster validity without any loss of prototypes. Comparing initializations at \code{centers} ($10^{-5}$) across all $(C, m)$, \code{random\_centers} improves mean Silhouette on \code{cmc} ($0.3183$ vs.\ $0.2751$) and \code{TAO-Grid} ($0.3534$ vs.\ $0.3506$) and matches on \code{Heart-Statlog} ($0.1758$); at the selected $(C, m=1.5)$ both reach identical Silhouette ($0.3826$, $0.3724$, $0.1917$) with comparable runtimes ($5.7$ vs.\ $6.6$~ms on \code{cmc}; $247.5$ vs.\ $232.0$~ms on \code{TAO-Grid}; $2.7$ vs.\ $2.5$~ms on \code{Heart-Statlog}), justifying \code{random\_centers}. The level of initialization stability is also dataset dependent: the selected \alg{FCM} configurations on \code{cmc} and \code{Heart-Statlog} show zero variability across seeds (as reported), whereas on \code{TAO-Grid} there is still some seed to seed variation ($\text{ARI} = 0.2539 \pm 0.0114$, Table~\ref{tab:best_grid}).
+  \item \textbf{Crisp versus fuzzy validity agreement on $C$:} At $m=1.5$ the fuzzy indices (XB and normalized PC) agree with Silhouette at $C=3$ on \code{cmc} ($0.388$ and $0.678$), otherwise preferring a finer level of subdivision ($C=7$ on \code{TAO-Grid}; $C=10$ on \code{Heart-Statlog}).
 \end{itemize}
 
 \subsection{Disagreement Across Internal and External Validation Criteria}
 \label{sec:metric_disagreement}
 
-Across our full sweep ($2 \le K \le 15$, noise $\le 30\%$), different validation metrics rarely crown the same configuration:
+Over our full sweep ($2 \leq K \leq 15$, noise $\leq 30\%$) different validation metrics very rarely end up with the same configuration as the winner.
 \begin{itemize}
   \item On \code{cmc}, Silhouette ($0.4942$), DBI ($0.7338$), ARI ($0.0367$), and Purity ($0.4725$) all pick \alg{DBSCAN} ($K=10$), while CH prefers 3-cluster Manhattan \alg{DBSCAN} ($730.9$) and F-measure prefers 2-cluster Manhattan \alg{K-Means++} ($0.4438$), yet all ARI scores remain near zero.
-  \item On \code{TAO-Grid}, every criterion picks a distinct optimum: Silhouette selects \alg{FCM} $C=3, m=1.5$ ($0.3724$), DBI selects \alg{FCM} $C=7, m=2.0$ ($0.7532$), CH selects \alg{FCM} $C=9, m=2.0$ ($1{,}746.1$), Purity peaks at \alg{FCM} $C=4, m=2.5$ ($0.8555$), and both ARI ($0.4709$) and F-measure ($0.7356$) peak at \alg{BIRCH} $K=2, \text{th}=0.05$.
+  \item On \code{TAO-Grid}, five of the six criteria pick distinct optima: Silhouette selects \alg{FCM} $C=3, m=1.5$ ($0.3724$), DBI selects \alg{FCM} $C=7, m=2.0$ ($0.7532$), CH selects \alg{FCM} $C=9, m=2.0$ ($1{,}746.1$), Purity peaks at \alg{FCM} $C=4, m=2.5$ ($0.8555$), and both ARI ($0.4709$) and F-measure ($0.7356$) peak at \alg{BIRCH} $K=2, \text{th}=0.05$.
   \item On \code{Heart-Statlog}, Silhouette selects \alg{BIRCH} $K=8$ ($0.1955$), DBI favors \alg{DBSCAN} $K=2$ ($1.2030$), CH picks \alg{FCM} $C=2$ ($67.3$), while ARI ($0.4422$), Purity ($0.8333$), and F-measure ($0.7277$) all agree on \alg{K-Prototypes} ($K=2, \gamma=0.1$).
 \end{itemize}
 Clearly, internal indices capture Euclidean compactness rather than domain class boundaries, further demonstrating the need to report multiple complementary criteria and confusion matrices side by side.
 
-\subsection{Computational Cost and Controlled Scalability ($n$, $d$, $K$)}
+\subsection{Computational Cost and Controlled Scalability \texorpdfstring{($n$, $d$, $K$)}{(n, d, K)}}
 
 To avoid redundant single-run plots and noisy OS jitter, Figure~\ref{fig:scaling_controlled} presents controlled repeated-median runtimes isolating sample size ($n$), dimensionality ($d$), and cluster count ($K$), alongside per-iteration normalization for iterative methods.
 
 \begin{figure}[!htb]
   \centering
   \includegraphics[width=0.92\linewidth]{diagnostics/scaling.pdf}
-  \caption{Controlled scalability benchmark (medians of 3--5 runs). Left: total time vs.\ subsample size $n$ (log--log) on \code{cmc}. Middle: runtime vs.\ feature count $d$. Right: runtime vs.\ cluster count $K$. Middle and right panels normalize \alg{K-Means} and \alg{FCM} by iteration count.}
+  \caption{Controlled scalability benchmark (medians of 3--5 runs). Left: total time vs.\ subsample size $n$ (log--log) on \code{cmc}. Middle: runtime vs.\ feature count $d$. Right: runtime vs.\ cluster count $K$. Middle and right panels normalize \alg{K-Means} and \alg{FCM} by iteration count. Left-panel subsamples are randomly permuted (slowing order-sensitive \alg{BIRCH} relative to file order in the other panels); \alg{DBSCAN} is omitted from the $K$ panel.}
   \label{fig:scaling_controlled}
 \end{figure}
 
 \begin{itemize}
-  \item \textbf{Scaling with observations ($n$):} Across $25\%$--$100\%$ subsamples, log--log total-time slopes are sublinear for \alg{BIRCH} ($0.30$ on \code{cmc}, $0.55$ on \code{TAO-Grid}, $0.97$ on \code{Heart-Statlog}), confirming linear CF-tree construction, while \alg{DBSCAN} exhibits steeper neighborhood-query scaling ($1.08$ on \code{cmc}, $1.55$ on \code{TAO-Grid}). Per-iteration slopes stay near linear for \alg{K-Means} ($0.86$--$1.07$) and sublinear for vectorized \alg{FCM} ($0.24$--$0.70$), though rising iteration counts push total \alg{K-Means} slopes to $1.51$ (\code{cmc}) and $2.04$ (\code{TAO-Grid}); on small \code{Heart-Statlog} ($n \le 270$), fewer iterations at larger $n$ ($42 \to 20$) yield a $-0.14$ total slope for \alg{FCM}.
+  \item \textbf{Scaling with observations ($n$):} Across $25\%$--$100\%$ subsamples, log--log total-time slopes are sublinear for \alg{BIRCH} ($0.30$ on \code{cmc}, $0.55$ on \code{TAO-Grid}, $0.97$ on \code{Heart-Statlog}), consistent with linear CF-tree construction (flattened by fixed overhead at small $n$), while \alg{DBSCAN} exhibits steeper neighborhood-query scaling ($1.08$ on \code{cmc}, $1.55$ on \code{TAO-Grid}). Per-iteration slopes stay near linear for \alg{K-Means} ($0.86$--$1.07$) and sublinear for vectorized \alg{FCM} ($0.24$--$0.70$), though rising iteration counts push total \alg{K-Means} slopes to $1.51$ (\code{cmc}) and $2.04$ (\code{TAO-Grid}); on small \code{Heart-Statlog} ($n \le 270$), fewer iterations at larger $n$ ($42 \to 20$) yield a $-0.14$ total slope for \alg{FCM}.
   \item \textbf{Scaling with features ($d$):} Raising $d$ from $2 \to 12$ on \code{cmc} increases per-iteration time sublinearly, $1.9\times$ for \alg{K-Means} ($2.61 \to 5.03$~ms) and $1.4\times$ for \alg{FCM} ($0.38 \to 0.52$~ms), because fixed loop and NumPy dispatch overheads dominate. \alg{DBSCAN} grows $2.7\times$ ($11.4 \to 31.0$~ms) and \alg{BIRCH} $4.4\times$ ($19.3 \to 84.4$~ms).
   \item \textbf{Scaling with clusters ($K$):} Raising $K$ from $2 \to 10$ raises per-iteration time $2.2\times$ for both \alg{K-Means} ($4.19 \to 9.26$~ms) and \alg{FCM} ($0.35 \to 0.76$~ms), far below the theoretical $5\times$ ratio; however, \alg{K-Means} iterations climb from 5 to 21, driving total runtime up $7.1\times$ ($27.0 \to 190.6$~ms), while \alg{BIRCH} stays roughly flat ($83.8 \to 74.0$~ms) and \alg{DBSCAN} has no $K$ parameter.
-  \item \textbf{Implementation overhead:} Pure-Python \alg{K-Means} costs roughly $5\times$--$12\times$ more per iteration than vectorized NumPy \alg{FCM} on \code{cmc}, while \alg{K-Prototypes}' incremental per-point updates remain slowest overall in the main sweep ($184.1$~ms on \code{TAO-Grid}, $68.4$~ms on \code{cmc}, $17.7$~ms on \code{Heart-Statlog}).
+  \item \textbf{Implementation overhead:} Pure-Python \alg{K-Means} costs roughly $5\times$--$12\times$ more per iteration than vectorized NumPy \alg{FCM} on \code{cmc}, while \alg{K-Prototypes}' incremental per-point updates remain consistently among the slowest in the main sweep (second slowest on every dataset, behind \alg{FCM} on \code{TAO-Grid} at $247.5$~ms vs.\ $184.1$~ms and \alg{BIRCH} on \code{cmc} and \code{Heart-Statlog} at $71.5$ vs.\ $68.4$~ms and $22.2$ vs.\ $17.7$~ms).
 \end{itemize}

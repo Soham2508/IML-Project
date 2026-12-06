@@ -53,8 +53,8 @@ QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
 MAX_ITER = 1000
 
 RC_PARAMS = {
-    "font.size": 10, "axes.titlesize": 10, "axes.labelsize": 10, "legend.fontsize": 8.5,
-    "xtick.labelsize": 9, "ytick.labelsize": 9, "figure.dpi": 150, "savefig.bbox": "tight",
+    "font.size": 11, "axes.titlesize": 11, "axes.labelsize": 11, "legend.fontsize": 9.5,
+    "xtick.labelsize": 10, "ytick.labelsize": 10, "figure.dpi": 150, "savefig.bbox": "tight",
     "axes.grid": True, "grid.alpha": 0.3,
 }
 COLORS = ["#2a6fb0", "#e07b22", "#3a9a4f", "#c23b3b", "#7b52ab", "#8c6d31"]
@@ -161,6 +161,7 @@ def stage_dbscan_params() -> None:
             axes[r, 0].set_ylim(-0.2, 1.4)
             axes[r, 2].text(0.5, 0.5, "undefined: every Euclidean\nconfiguration gives 0 or 1 cluster",
                             ha="center", va="center", transform=axes[r, 2].transAxes)
+            axes[r, 2].set_xticks([])
             axes[r, 2].set_yticks([])
         else:
             axes[r, 0].set_yscale("log")
@@ -696,6 +697,8 @@ def _plot_scaling(agg: pd.DataFrame) -> None:
         h = g[g.algorithm == alg]
         axes[0].plot(h.value, h.time_ms, "o-", color=COLORS[i], label=alg)
         for j, (tag, ax) in enumerate([("d", axes[1]), ("K", axes[2])]):
+            if tag == "K" and alg == "DBSCAN":
+                continue
             h2 = agg[(agg.vary == tag) & (agg.algorithm == alg)]
             y = h2.time_per_iter_ms if alg in ("K-Means", "FCM") else h2.time_ms
             ax.plot(h2.value, y, "o-", color=COLORS[i], label=alg)
